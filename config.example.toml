@@ -1,0 +1,3 @@
+# MCP Code listens only on 127.0.0.1. Use Secure MCP Tunnel for ChatGPT.
+[server]
+port = 8765
