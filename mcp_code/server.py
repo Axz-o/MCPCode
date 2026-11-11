@@ -171,3 +171,4 @@ def create_server(service: Service | None = None, *, host="127.0.0.1", port=8765
 
     return mcp, BearerGuard(mcp.streamable_http_app(), token or local_token()), runner
 
+
