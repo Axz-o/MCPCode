@@ -24,6 +24,10 @@ This guide covers the Windows desktop app, local MCP server, and optional Secure
 | Build/test waits for approval | This is deliberate | Review the command in **Tasks** before approving; task code runs under your Windows account |
 | `pytest` unavailable | Development dependencies not installed | Run `py -m pip install -e ".[dev]"` in your virtual environment |
 | Port 8765 already in use | Another process is listening | Stop the duplicate MCP Code process or configure an available port, then update the tunnel backend URL |
+| Liquid window says backend unavailable | Development `.venv` is absent, or bundled sidecar is missing or failed | Install `.[dev]` in `.venv` for `tauri dev`; for a package run `build_liquid.ps1` and verify its sidecar smoke test |
+| Liquid tunnel Start is disabled | `CONTROL_PLANE_API_KEY` is absent from the app process environment | Close the app, set the restricted key through your secure local workflow, then relaunch; the app never stores the value |
+| Tunnel says `Process running` | The external process started, but remote readiness is not proven | Run Diagnose, review sanitized output, and verify your ChatGPT tunnel connection separately |
+| Python task uses the wrong interpreter | Project virtual environment or configured path differs from expectation | Inspect the exact command in Projects/Tasks; choose an interpreter in Project details or create a trusted `.venv` |
 
 ## PowerShell environment variables
 
@@ -39,6 +43,8 @@ foreach ($scope in "Process", "User", "Machine") {
 ```
 
 For a one-time session, obtain your key through your private credential workflow and set it in the PowerShell process before starting `tunnel-client`. Do not put secrets in repository files, sample configuration, command-line arguments, issue screenshots, or `.bat` files.
+
+For Liquid, the key must be available in the **environment of the desktop application process**. Starting the app from a terminal with a process-scoped variable supplies it to the app-owned tunnel child. The profile must still reference `env:CONTROL_PLANE_API_KEY`. Liquid stores only the executable path, profile, and auto-start preferences under the Tauri app configuration directory; it does not edit the existing tunnel profile. Credential Manager integration and an independently verified remote tunnel readiness signal are not included in this preview.
 
 ## Security notes
 

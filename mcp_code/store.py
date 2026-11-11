@@ -26,7 +26,7 @@ class Store:
                     id INTEGER PRIMARY KEY, name TEXT NOT NULL, root TEXT NOT NULL UNIQUE,
                     active INTEGER NOT NULL DEFAULT 0, can_read INTEGER NOT NULL DEFAULT 1,
                     can_edit INTEGER NOT NULL DEFAULT 0, can_delete INTEGER NOT NULL DEFAULT 0,
-                    can_build INTEGER NOT NULL DEFAULT 0
+                    can_build INTEGER NOT NULL DEFAULT 0, python_interpreter TEXT
                 );
                 CREATE TABLE IF NOT EXISTS changes (
                     id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL, kind TEXT NOT NULL,
@@ -46,6 +46,9 @@ class Store:
                     detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
             """)
+            columns = {row[1] for row in db.execute("PRAGMA table_info(projects)")}
+            if "python_interpreter" not in columns:
+                db.execute("ALTER TABLE projects ADD COLUMN python_interpreter TEXT")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -95,6 +98,12 @@ class Store:
         with self.lock, self.connect() as db:
             for key, value in values.items():
                 db.execute(f"UPDATE projects SET {key}=? WHERE id=?", (int(bool(value)), project_id))
+
+    def set_interpreter(self, project_id: int, path: str | None):
+        with self.lock, self.connect() as db:
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+                raise KeyError("Unknown project")
+            db.execute("UPDATE projects SET python_interpreter=? WHERE id=?", (path, project_id))
 
     def new_change(self, project_id: int, kind: str, path: str, destination: str | None,
                    before: bytes | None, before_hash: str | None, after_text: str | None) -> int:

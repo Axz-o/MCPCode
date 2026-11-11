@@ -1,0 +1,179 @@
+"""Private JSON-line desktop bridge. Never bind a management HTTP port."""
+from __future__ import annotations
+
+import json
+import socket
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+import uvicorn
+
+from . import __version__
+from .server import create_server
+from .service import Service
+from .tasks import TaskRunner, detect
+
+MAX_REQUEST = 2_500_000
+
+
+class DesktopBridge:
+    def __init__(self, service: Service | None = None):
+        self.service = service or Service()
+        self.tasks = TaskRunner(self.service)
+        self.server: uvicorn.Server | None = None
+        self.server_thread: threading.Thread | None = None
+        self.port: int | None = None
+        self.guard = None
+        self.server_error: str | None = None
+
+    def status(self) -> dict[str, Any]:
+        running = bool(self.server and self.server_thread and self.server_thread.is_alive() and self.server.started)
+        state = "running" if running else ("error" if self.server and not self.server.should_exit else "stopped")
+        return {"state": state, "port": self.port if running else None,
+                "endpoint": f"http://127.0.0.1:{self.port}/mcp" if running else None,
+                "client_seen": bool(running and self.guard and self.guard.last_seen),
+                "error": self.server_error if state == "error" else None}
+
+    def start_mcp(self, port: int = 8765) -> dict[str, Any]:
+        if not 1024 <= port <= 65535:
+            raise ValueError("Port must be between 1024 and 65535")
+        if self.server_thread and self.server_thread.is_alive():
+            if self.port != port:
+                raise ValueError("Stop the current MCP server before changing ports")
+            return self.status()
+        with socket.socket() as check:
+            try:
+                check.bind(("127.0.0.1", port))
+            except OSError as exc:
+                raise RuntimeError(f"Local port {port} is unavailable") from exc
+        _, app, _ = create_server(self.service, port=port)
+        self.guard = app
+        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port,
+                                                    log_level="warning", access_log=False,
+                                                    use_colors=False))
+        self.server_thread = threading.Thread(target=self.server.run, name="mcp-http", daemon=True)
+        self.server_thread.start()
+        self.port = port
+        self.server_error = "MCP server stopped unexpectedly"
+        for _ in range(40):
+            if self.server.started:
+                return self.status()
+            if not self.server_thread.is_alive():
+                raise RuntimeError("MCP server failed during startup")
+            time.sleep(0.05)
+        return {"state": "starting", "port": port, "endpoint": f"http://127.0.0.1:{port}/mcp", "error": None}
+
+    def stop_mcp(self) -> dict[str, Any]:
+        if self.server:
+            self.server.should_exit = True
+        if self.server_thread:
+            self.server_thread.join(timeout=5)
+            if self.server_thread.is_alive():
+                raise RuntimeError("MCP server did not stop within five seconds")
+        self.server = None
+        self.server_thread = None
+        self.guard = None
+        self.port = None
+        self.server_error = None
+        return self.status()
+
+    def snapshot(self) -> dict[str, Any]:
+        store = self.service.store
+        projects = store.list_projects()
+        changes = [{k: row[k] for k in ("id", "project_id", "kind", "path", "destination", "status", "created_at", "decided_at")}
+                   for row in store.changes(limit=100)]
+        tasks = store.tasks(limit=100)
+        return {"version": __version__, "server": self.status(), "projects": projects,
+                "changes": changes, "tasks": tasks, "events": store.events(limit=40)}
+
+    def dispatch(self, method: str, params: dict[str, Any] | None = None) -> Any:
+        p = params or {}
+        if not isinstance(p, dict):
+            raise ValueError("Parameters must be an object")
+        service, store = self.service, self.service.store
+        methods = {
+            "snapshot": lambda: self.snapshot(),
+            "server_status": lambda: self.status(),
+            "start_mcp": lambda port=8765: self.start_mcp(port),
+            "stop_mcp": lambda: self.stop_mcp(),
+            "add_project": lambda root, name=None: service.add_project(root, name),
+            "remove_project": lambda project_id: service.remove_project(project_id),
+            "set_active": lambda project_id: store.set_active(project_id),
+            "set_permissions": self._set_permissions,
+            "set_interpreter": self._set_interpreter,
+            "list_files": service.list_files,
+            "read_file": service.read_file,
+            "search_files": service.search_files,
+            "search_code": service.search_code,
+            "structure": service.structure,
+            "detect_project_type": lambda project_id: {"types": detect(Path(service._project(project_id)["root"]))},
+            "list_available_tasks": lambda project_id: {"tasks": self.tasks.list_tasks(project_id)},
+            "get_change_diff": self._change_diff,
+            "approve_change": service.approve,
+            "reject_change": service.reject,
+            "rollback_change": service.rollback,
+            "request_task": self.tasks.request,
+            "approve_task": self.tasks.approve,
+            "reject_task": self.tasks.reject,
+            "cancel_task": self.tasks.cancel,
+            "get_task": store.task,
+            "git_status": service.git,
+        }
+        action = methods.get(method)
+        if action is None:
+            raise ValueError("Unsupported desktop method")
+        return action(**p)
+
+    def _set_permissions(self, project_id: int, permissions: dict[str, bool]) -> None:
+        self.service.store.project(project_id)
+        if not permissions or set(permissions) - {"can_read", "can_edit", "can_delete", "can_build"}:
+            raise ValueError("Invalid permission update")
+        self.service.store.permissions(project_id, **permissions)
+
+    def _change_diff(self, change_id: int) -> dict[str, Any]:
+        row = self.service.store.change(change_id)
+        self.service._project(row["project_id"])
+        return {"change_id": change_id, "status": row["status"], "diff": self.service.diff(change_id)}
+
+    def _set_interpreter(self, project_id: int, path: str | None) -> None:
+        self.service.store.project(project_id)
+        if path:
+            from .tasks import _safe_interpreter
+            target = Path(path)
+            if not target.is_absolute() or not _safe_interpreter(target):
+                raise ValueError("Choose an existing Python executable")
+        self.service.store.set_interpreter(project_id, str(Path(path).resolve()) if path else None)
+
+    def close(self) -> None:
+        self.stop_mcp()
+
+
+def main() -> int:
+    bridge = DesktopBridge()
+    try:
+        for line in iter(lambda: sys.stdin.buffer.readline(MAX_REQUEST + 1), b""):
+            if len(line) > MAX_REQUEST or not line.endswith(b"\n"):
+                response = {"id": None, "ok": False, "error": "Request too large or incomplete"}
+            else:
+                request = None
+                try:
+                    request = json.loads(line)
+                    if not isinstance(request, dict) or not isinstance(request.get("id"), int) or not isinstance(request.get("method"), str):
+                        raise ValueError("Invalid request")
+                    response = {"id": request["id"], "ok": True,
+                                "result": bridge.dispatch(request["method"], request.get("params"))}
+                except Exception as exc:
+                    response = {"id": request.get("id") if isinstance(request, dict) else None,
+                                "ok": False, "error": str(exc)[:500]}
+            sys.stdout.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n")
+            sys.stdout.flush()
+    finally:
+        bridge.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

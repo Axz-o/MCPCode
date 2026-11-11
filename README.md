@@ -14,6 +14,48 @@ MCP Code is a Windows desktop control panel and a local Streamable HTTP MCP serv
 
 ## Architecture
 
+### Liquid desktop preview (0.2.0-dev)
+
+The new Windows desktop interface lives in `ui/`. React/TypeScript calls Tauri commands, which own a private JSON-line Python sidecar. The sidecar reuses the same `Service`, `Store`, `TaskRunner`, MCP server, SQLite state, and Bearer token as the original PySide6 app. No desktop management HTTP listener is exposed. The original `start.bat`, `build.bat`, and `mcp_code/app.py` remain available.
+
+For development on Windows 11:
+
+```powershell
+py -3 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+cd ui
+npm ci
+npm run tauri dev
+```
+
+The development window starts the Python bridge from the repository's `.venv`. Start the MCP server from Dashboard or Connections. Server and tunnel auto-start are off by default. Projects, permissions, file previews, change approvals, fixed tasks, and activity use the existing backend. Task commands prefer a project `.venv`, then an explicitly chosen interpreter, then Python on `PATH`. The exact selected command is shown before task approval. Approved project code runs as your Windows user.
+
+Press **Ctrl+K** for the command palette. The active navigation selection and connection controls use Motion layout transitions. The compact Overview reads live workspace state; the UI component choices and licenses are documented in [Liquid design notes](ui/DESIGN.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+To build the Windows installer and bundled sidecar:
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+cd ui
+npm ci
+cd ..
+powershell -NoProfile -ExecutionPolicy Bypass -File .\build_liquid.ps1
+```
+
+The script creates `ui/src-tauri/binaries/mcp-code-sidecar.exe`, builds the frontend, and invokes Tauri packaging. Generated binaries are ignored by Git. The packaged app uses the bundled Python sidecar; users do not need to install Python or Node.js. Verify the installer output under `ui/src-tauri/target/release/bundle/` before sharing it. This is a development preview, not a published release.
+
+The Connections page can start and stop an app-owned official `tunnel-client.exe`, run its `doctor --profile ... --explain` check, and show sanitized process logs. Choose the executable and profile in Settings, or put the official executable on `PATH`. The process must inherit `CONTROL_PLANE_API_KEY` from a secure environment; the app never stores or displays the key. A running process is shown as **Process running**, not as proof of remote connection. Tunnel auto-start and reconnect require explicit opt-in. Existing tunnel profiles are not modified by the app.
+
+Validation commands:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+.\.venv\Scripts\python.exe tests\smoke_liquid_sidecar.py
+cd ui
+npm run check
+cargo check --manifest-path src-tauri\Cargo.toml
+```
+
 - `mcp_code/server.py`: 22 typed MCP tools on `127.0.0.1`, authenticated with a local bearer token.
 - `mcp_code/service.py` and `security.py`: project scope, path checks, diff staging, atomic writes, conflict checks and rollback.
 - `mcp_code/store.py`: SQLite projects, permissions, pending changes, original file bytes, tasks and events in `%LOCALAPPDATA%\MCP Code`.

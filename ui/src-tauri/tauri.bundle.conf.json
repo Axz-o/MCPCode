@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "resources": {
+      "binaries/mcp-code-sidecar.exe": "mcp-code-sidecar.exe"
+    }
+  }
+}

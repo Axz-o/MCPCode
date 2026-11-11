@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import threading
 from pathlib import Path
@@ -13,7 +14,33 @@ MAX_LOG = 100_000
 TASK_TIMEOUT = 180
 
 
-def catalog(root: Path) -> dict[str, list[str]]:
+def _safe_interpreter(path: Path) -> bool:
+    try:
+        return path.is_file() and not path.is_symlink() and not bool(getattr(path.lstat(), "st_file_attributes", 0) & 0x400)
+    except OSError:
+        return False
+
+
+def python_interpreter(root: Path, configured: str | None = None) -> str:
+    candidates = [root / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python"),
+                  root / "venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")]
+    for path in candidates:
+        if _safe_interpreter(path) and not any(part.is_symlink() or bool(getattr(part.lstat(), "st_file_attributes", 0) & 0x400)
+                                              for part in (path.parent, path.parent.parent)):
+            return str(path)
+    if configured:
+        path = Path(configured).resolve(strict=True)
+        if not path.is_absolute() or not _safe_interpreter(path):
+            raise PolicyError("Configured Python interpreter is invalid")
+        return str(path)
+    fallback = shutil.which("py") if os.name == "nt" else None
+    fallback = fallback or shutil.which("python3") or shutil.which("python")
+    if not fallback:
+        raise PolicyError("No Python interpreter found; configure one for this project")
+    return fallback
+
+
+def catalog(root: Path, configured_python: str | None = None) -> dict[str, list[str]]:
     found = {}
     def manifest(name):
         path = root / name
@@ -25,8 +52,9 @@ def catalog(root: Path) -> dict[str, list[str]]:
         found.update({"maven_build": ["mvn", "-B", "package", "-DskipTests"],
                       "maven_test": ["mvn", "-B", "test"]})
     if manifest("pyproject.toml") or manifest("requirements.txt"):
-        found["python_test"] = ["py", "-m", "pytest", "-q"]
-        found["python_compile"] = ["py", "-m", "compileall", "-q", "."]
+        interpreter = python_interpreter(root, configured_python)
+        found["python_test"] = [interpreter, "-m", "pytest", "-q"]
+        found["python_compile"] = [interpreter, "-m", "compileall", "-q", "."]
     if manifest("package.json") and (root / "package.json").stat().st_size <= 100_000:
         try:
             scripts = json.loads((root / "package.json").read_text(encoding="utf-8")).get("scripts", {})
@@ -63,12 +91,14 @@ class TaskRunner:
         self.lock = threading.RLock()
 
     def list_tasks(self, project_id: int):
-        root = Path(self.service._project(project_id)["root"])
-        return [{"key": key, "command": args, "requires_local_approval": True} for key, args in catalog(root).items()]
+        project = self.service._project(project_id)
+        root = Path(project["root"])
+        return [{"key": key, "command": args, "requires_local_approval": True} for key, args in catalog(root, project["python_interpreter"]).items()]
 
     def request(self, project_id: int, key: str):
-        root = Path(self.service._project(project_id, "can_build")["root"])
-        if key not in catalog(root):
+        project = self.service._project(project_id, "can_build")
+        root = Path(project["root"])
+        if key not in catalog(root, project["python_interpreter"]):
             raise PolicyError("Task is not available")
         task_id = self.service.store.new_task(project_id, key)
         self.service.store.event(project_id, "task_pending", f"{task_id}: {key}")
@@ -79,8 +109,9 @@ class TaskRunner:
             row = self.service.store.task(task_id)
             if row["status"] != "pending":
                 raise PolicyError("Task is not pending")
-            root = Path(self.service._project(row["project_id"], "can_build")["root"])
-            args = catalog(root).get(row["task_key"])
+            project = self.service._project(row["project_id"], "can_build")
+            root = Path(project["root"])
+            args = catalog(root, project["python_interpreter"]).get(row["task_key"])
             if not args:
                 raise PolicyError("Task no longer available")
             self.service.store.task_update(task_id, "running")

@@ -39,3 +39,12 @@ Thumbs.db
 # Generated packaging
 *.spec
 !MCP Code.spec
+
+# Liquid desktop frontend and Rust output
+ui/node_modules/
+ui/dist/
+ui/coverage/
+ui/src-tauri/target/
+ui/src-tauri/binaries/*.exe
+ui/build-sidecar/
+ui/src-tauri/gen/
