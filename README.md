@@ -62,4 +62,6 @@ For `tunnel-client` v0.0.20, MCP Code does not advertise OAuth: `GET /.well-know
 - Search results and directory listings are paged, but each query scans up to 10,000 hits. Very large projects may take time. The UI uses Qt's filesystem model to load the explorer asynchronously.
 - The local test suite validates MCP tool discovery and a representative read, not a real ChatGPT connection. Secure MCP Tunnel is an external component, configured separately. Public HTTPS proxy deployment and OAuth are not included.
 
-No license file is included because a license has not been selected.
+## License
+
+MCP Code is distributed under the [MIT License](LICENSE).
