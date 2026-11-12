@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "MCP Code Liquid",
+  "productName": "MCP Code",
   "version": "0.2.0-dev",
   "identifier": "dev.mcpcode.liquid",
   "build": {
@@ -12,7 +12,9 @@
   "app": {
     "windows": [
       {
-        "title": "MCP Code Liquid",
+        "title": "MCP Code",
+        "decorations": false,
+        "shadow": true,
         "width": 1440,
         "height": 900,
         "minWidth": 980,

@@ -16,6 +16,8 @@ MCP Code is a Windows desktop control panel and a local Streamable HTTP MCP serv
 
 ### Liquid desktop preview (0.2.0-dev)
 
+The current `feature/liquid-ui` checkpoint adds the macOS-inspired shell and Simple Mode Home, including slim native scrollbars. Simple Mode starts with Home, Projects, Activity and Settings; Advanced Mode retains detailed controls. See the [Stage A/B audit](docs/LIQUID_UI_2_RESEARCH.md). The remaining screens await visual review.
+
 The new Windows desktop interface lives in `ui/`. React/TypeScript calls Tauri commands, which own a private JSON-line Python sidecar. The sidecar reuses the same `Service`, `Store`, `TaskRunner`, MCP server, SQLite state, and Bearer token as the original PySide6 app. No desktop management HTTP listener is exposed. The original `start.bat`, `build.bat`, and `mcp_code/app.py` remain available.
 
 For development on Windows 11:

@@ -1,13 +1,16 @@
-# MCP Code Liquid — desktop design notes
+# MCP Code Liquid UI 2.0 — desktop design notes
 
-The attached Raycast screenshot is a quality reference for compact spacing, type hierarchy, restrained selection, and floating surfaces. MCP Code uses its own navigation, iconography, project controls, and information layout.
+The Raycast screenshot remains a reference for spacing and precise interaction. The current direction adds macOS-inspired simplicity while retaining MCP Code's own identity. This is the Stage A/B checkpoint; detailed screen redesign follows visual review.
 
 ## Foundation
 
-- Neutral charcoal surfaces, thin borders, soft shadows, and a single restrained status green.
+- Neutral charcoal and off-white themes, grouped surfaces, thin borders and soft shadows.
+- Four Simple destinations, an expandable Home connection card and compact task, project and review actions backed by real state.
+- The supplied app icon is cropped to reduce its empty alpha margin; the supplied interface logo appears in the sidebar. Tauri generates Windows ICO and macOS ICNS from the cropped app icon.
+- Native overflow uses slim, rounded CSS scrollbars. WebView2/WebKit use `::-webkit-scrollbar`; engines without it use standard scrollbar properties. Inner file and diff panes retain their own native scrolling.
 - Compact Windows UI typography, tight rows, explicit keyboard hints, and no dashboard metric cards.
 - One spring family in `src/motion.ts` for shared layout movement; reduced motion is respected through Motion's user preference and the in-app switch.
-- The dashboard shows live projects, local MCP and tunnel process state, approval queues, and recent audit events from the existing Python service.
+- Home shows live projects, MCP state, actual task status and recent audit events from the existing Python service. The small `bot-avatars` character changes to `working` only while a backend task is running; it pauses when the window is inactive or motion is reduced.
 
 ## Implemented interactions
 
@@ -23,10 +26,10 @@ The attached Raycast screenshot is a quality reference for compact spacing, type
 | [Arc UI](https://uiarc.dev) | Free MIT dropdown integrated; command palette reference informed spacing. |
 | [Be UI Pro](https://pro.beui.dev) | Paid component access; not installed. |
 | [Bencho](https://bencho.dev) | Interaction studies; no proprietary source copied. |
-| [Libraries.dev](https://libraries.dev) | Free effects considered; decorative effects do not suit the utility shell. |
+| [Libraries.dev](https://libraries.dev) | Free MIT `bot-avatars` installed for task status; gooey effects reviewed and deferred because no nonduplicative Home action cluster fit. The free agent skill was installed and its read-only review applied. |
 | [Board UI](https://boardui.com) | Dashboard oriented components; not needed for the compact workspace. |
 | [Affect UI](https://affectui.com) | Select and switch components considered; current native controls remain more consistent. |
 | [Kobra](https://kobra.systems) | License and paid access did not fit this integration. |
 | [Watermelon UI](https://ui.watermelon.sh) | Blocks considered; no block matched the focused desktop workflow. |
 
-Only the Arc UI dropdown source, `cmdk`, Motion, Radix's dropdown primitive, and Lucide icons were added for these interactions. The Python MCP tools, token, permissions, and approval flow remain behind the existing bridge.
+The Python MCP tools, token, permissions, and approval flow remain behind the existing bridge. See [research audit](../docs/LIQUID_UI_2_RESEARCH.md) for placement decisions, risks and remaining stages.

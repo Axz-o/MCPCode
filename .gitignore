@@ -48,3 +48,11 @@ ui/src-tauri/target/
 ui/src-tauri/binaries/*.exe
 ui/build-sidecar/
 ui/src-tauri/gen/
+ui/src-tauri/icons/android/
+ui/src-tauri/icons/ios/
+docs/liquid-ui-2-live-capture.png
+docs/liquid-ui-2-screen-check.png
+docs/liquid-ui-2-scrollbar-check.png
+docs/liquid-ui-2-home-dark.png
+docs/liquid-ui-2-home-review.png
+docs/home-preview-details.png
