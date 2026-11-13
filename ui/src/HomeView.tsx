@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { BotAvatar } from 'bot-avatars'
 import { Activity, ArrowRight, ChevronDown, ChevronRight, FolderPlus, Link2, Play, ShieldCheck, Square } from 'lucide-react'
 import type { Event, Project, ServerStatus, Task, TunnelStatus } from './api'
 import type { AppearanceSettings } from './appearance'
 import { type ProjectAppearances, type ProjectAppearanceOverride } from './projectAppearance'
 import { ProjectGlyph } from './ProjectGlyph'
 import { ProjectAppearanceMenu } from './ProjectAppearanceControls'
-import { gentle, spring } from './motion'
+import { MicoAvatar } from './MicoAvatar'
+import { revealTransition } from './motion'
 
 interface Props {
   projects: Project[]
@@ -39,25 +39,18 @@ function eventSummary(event: Event | undefined) {
 
 export function HomeView({ projects, events, tasks, server, tunnel, pendingChanges, pendingTasks, busy, appearance, projectAppearances, theme, onProjectAppearance, onResetProjectAppearance, onAddProject, onProject, onChanges, onTasks, onActivity, onConnections, onMcpToggle }: Props) {
   const [detailsOpen, setDetailsOpen] = useState(false)
-  const [windowActive, setWindowActive] = useState(document.visibilityState === 'visible' && document.hasFocus())
   const systemReduced = useReducedMotion()
-  useEffect(() => {
-    const update = () => setWindowActive(document.visibilityState === 'visible' && document.hasFocus())
-    document.addEventListener('visibilitychange', update)
-    window.addEventListener('focus', update)
-    window.addEventListener('blur', update)
-    return () => { document.removeEventListener('visibilitychange', update); window.removeEventListener('focus', update); window.removeEventListener('blur', update) }
-  }, [])
   const running = server.state === 'running'
   const pendingCount = pendingChanges + pendingTasks
   const runningTasks = tasks.filter(task => task.status === 'running').length
+  const micoState = runningTasks ? 'working' : projects.length ? 'default' : 'sleeping'
   const motionDisabled = appearance.reducedMotion || !!systemReduced
-  const transition = motionDisabled ? { duration: 0 } : appearance.motionIntensity === 'fluid' ? spring : gentle
+  const transition = revealTransition(motionDisabled, appearance.motionIntensity === 'fluid')
   const latest = events[0]
   const tunnelLabel = tunnel?.state === 'process_running' ? 'Process running · connection unverified' : tunnel?.state === 'error' ? 'Needs attention' : 'Off'
   return <div className={`home-v2 ${appearance.style === 'liquid' ? 'home-liquid' : 'home-native'}`}>
     <header className="home-v2-header"><div><h1>Home</h1><p>{projects.length ? `${projects.length} local ${projects.length === 1 ? 'project' : 'projects'}${pendingCount ? ` · ${pendingCount} awaiting approval` : ''}` : 'Add a local project to begin.'}</p></div>
-      {appearance.style === 'liquid' && <button type="button" className="home-connection-pill" aria-expanded={detailsOpen} aria-controls="home-liquid-connection" onClick={() => setDetailsOpen(value => !value)}><span className={`home-status-dot ${running ? 'is-on' : ''}`} />{running ? 'MCP running' : server.state === 'starting' ? 'Starting MCP' : server.state === 'error' ? 'MCP needs attention' : 'MCP stopped'}<ChevronDown size={15} /></button>}
+      {appearance.style === 'liquid' ? <button type="button" className="home-connection-pill" aria-expanded={detailsOpen} aria-controls="home-liquid-connection" onClick={() => setDetailsOpen(value => !value)}><span className={`home-status-dot ${running ? 'is-on' : ''}`} />{running ? 'MCP running' : server.state === 'starting' ? 'Starting MCP' : server.state === 'error' ? 'MCP needs attention' : 'MCP stopped'}<ChevronDown size={15} /></button> : appearance.botAvatar && <div className="home-native-mico"><MicoAvatar state={micoState} size={64} reducedMotion={motionDisabled} /></div>}
     </header>
 
     {appearance.style === 'native' ? <div className="home-native-connections" aria-label="Connections">
@@ -68,6 +61,6 @@ export function HomeView({ projects, events, tasks, server, tunnel, pendingChang
     <div className="home-v2-columns"><div className="home-v2-primary"><div className="home-list-heading"><h2>Projects</h2><button type="button" onClick={onAddProject}><FolderPlus size={17} /> Add project</button></div>
       <div className="home-project-list">{projects.length ? projects.slice(0, 5).map(item => <div className="home-project-row" key={item.id}><button type="button" className="home-project-main" onClick={() => onProject(item.id)}><ProjectGlyph project={item} overrides={projectAppearances} defaults={appearance} theme={theme} /><span className="home-project-copy"><strong>{item.name}</strong><small>{item.root}</small></span>{!!item.active && <span className="home-project-current">Current</span>}<ChevronRight size={16} /></button><ProjectAppearanceMenu project={item} overrides={projectAppearances} defaults={appearance} onChange={onProjectAppearance} onReset={onResetProjectAppearance} /></div>) : <div className="home-project-empty"><strong>No projects yet</strong><p>Choose a trusted folder. Its permissions remain under your control.</p><button type="button" onClick={onAddProject}>Add project <ArrowRight size={14} /></button></div>}</div>
       <button type="button" className="home-activity-line" onClick={onActivity}><span className="home-status-dot" /><span><strong>{eventSummary(latest)}</strong>{latest && <small>{latest.detail}</small>}</span>{latest && <time>{new Date(latest.created_at.replace(' ', 'T') + 'Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}<ChevronRight size={15} /></button>
-    </div>{appearance.style === 'liquid' && <aside className="home-v2-rail">{appearance.botAvatar && <span className="home-bot-avatar"><BotAvatar type="square" state={runningTasks ? 'working' : 'default'} size={75} color="#9aafc6" brightness={1.2} saturation={0.7} shading="plastic" paused={motionDisabled || !windowActive} aria-hidden="true" /></span>}<h2>{running ? 'Workspace ready' : 'Local server off'}</h2><p>{running ? 'MCP is available to authorized clients. Changes still need local approval.' : 'Start MCP when you want to connect an AI client.'}</p><div className="home-rail-divider" /><button type="button" onClick={onChanges}><ShieldCheck size={17} /><span><strong>Change approvals</strong><small>{pendingChanges ? `${pendingChanges} awaiting review` : 'No changes waiting'}</small></span><ArrowRight size={15} /></button><button type="button" onClick={onTasks}><Activity size={17} /><span><strong>Tasks</strong><small>{runningTasks ? `${runningTasks} running` : pendingTasks ? `${pendingTasks} awaiting approval` : 'No tasks waiting'}</small></span><ArrowRight size={15} /></button></aside>}</div>
+    </div>{appearance.style === 'liquid' && <aside className="home-v2-rail">{appearance.botAvatar && <div className="home-bot-avatar"><MicoAvatar state={micoState} size={96} reducedMotion={motionDisabled} /></div>}<h2>{running ? 'Workspace ready' : 'Local server off'}</h2><p>{running ? 'MCP is available to authorized clients. Changes still need local approval.' : 'Start MCP when you want to connect an AI client.'}</p><div className="home-rail-divider" /><button type="button" onClick={onChanges}><ShieldCheck size={17} /><span><strong>Change approvals</strong><small>{pendingChanges ? `${pendingChanges} awaiting review` : 'No changes waiting'}</small></span><ArrowRight size={15} /></button><button type="button" onClick={onTasks}><Activity size={17} /><span><strong>Tasks</strong><small>{runningTasks ? `${runningTasks} running` : pendingTasks ? `${pendingTasks} awaiting approval` : 'No tasks waiting'}</small></span><ArrowRight size={15} /></button></aside>}</div>
   </div>
 }

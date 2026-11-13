@@ -1,6 +1,9 @@
+import { useState } from 'react'
+import type { BotAvatarState } from 'bot-avatars'
 import { Bot, Check, Monitor, Moon, Sun } from 'lucide-react'
 import type { AppearanceSettings } from './appearance'
 import { projectColors, projectIcons } from './projectAppearance'
+import { MicoAvatar } from './MicoAvatar'
 
 type InterfaceMode = 'simple' | 'advanced'
 
@@ -23,6 +26,7 @@ function Row({ title, description, children }: { title: string; description: str
 }
 
 export function AppearanceSettingsView({ value, mode, onChange, onModeChange }: Props) {
+  const [micoPreview, setMicoPreview] = useState<BotAvatarState>('default')
   return <div className="appearance-settings-view">
     <header className="appearance-page-header"><h1>Settings</h1><p>Choose how MCP Code looks and feels on this device.</p></header>
     <section className="appearance-group" aria-labelledby="appearance-style-heading"><div className="appearance-group-heading"><h2 id="appearance-style-heading">Interface</h2><p>Style and theme are independent.</p></div>
@@ -36,7 +40,7 @@ export function AppearanceSettingsView({ value, mode, onChange, onModeChange }: 
       <Row title="Density" description="Adjust spacing in lists and controls."><Choice label="Density" value={value.density} onChange={density => onChange({ density })} options={[{ id: 'comfortable', name: 'Comfortable' }, { id: 'compact', name: 'Compact' }]} /></Row>
       <Row title="Motion" description="Choose subtle transitions or fluid expansion."><Choice label="Motion intensity" value={value.motionIntensity} onChange={motionIntensity => onChange({ motionIntensity })} options={[{ id: 'subtle', name: 'Subtle' }, { id: 'fluid', name: 'Fluid' }]} /></Row>
       <Row title="Reduce motion" description="Suppress movement while keeping state changes clear."><button type="button" className={`appearance-toggle ${value.reducedMotion ? 'on' : ''}`} role="switch" aria-checked={value.reducedMotion} aria-label="Reduce motion" onClick={() => onChange({ reducedMotion: !value.reducedMotion })}><span /></button></Row>
-      <Row title="Bot Avatar" description="Show the animated companion in Liquid Home."><button type="button" className={`appearance-toggle ${value.botAvatar ? 'on' : ''}`} role="switch" aria-checked={value.botAvatar} aria-label="Animated Bot Avatar" onClick={() => onChange({ botAvatar: !value.botAvatar })}><span /></button></Row>
+      <Row title="Mico" description="Show Mico on Home. Preview states here without starting a task."><div className="appearance-mico-preview"><MicoAvatar state={micoPreview} size={52} reducedMotion={value.reducedMotion} label={`Mico preview: ${micoPreview}`} preview /><div className="mico-preview-states" role="group" aria-label="Mico preview state">{(['default', 'working', 'sleeping'] as const).map(state => <button key={state} type="button" aria-pressed={micoPreview === state} onClick={() => setMicoPreview(state)}>{state === 'default' ? 'Idle' : state === 'working' ? 'Working' : 'Sleeping'}</button>)}</div><button type="button" className={`appearance-toggle ${value.botAvatar ? 'on' : ''}`} role="switch" aria-checked={value.botAvatar} aria-label="Show Mico on Home" onClick={() => onChange({ botAvatar: !value.botAvatar })}><span /></button></div></Row>
     </section>
     <section className="appearance-group" aria-labelledby="appearance-projects-heading"><div className="appearance-group-heading"><h2 id="appearance-projects-heading">New project appearance</h2><p>Projects can override these defaults in their own settings.</p></div>
       <Row title="Folder color" description="Default color for projects without a custom choice."><div className="project-color-options" role="group" aria-label="Default project color">{projectColors.map(color => <button type="button" key={color.id} className="project-color-option" title={color.label} aria-label={color.label} aria-pressed={value.defaultProjectColor === color.id} style={{ '--swatch-color': color.light, '--swatch-ink': color.lightInk } as React.CSSProperties} onClick={() => onChange({ defaultProjectColor: color.id })}>{value.defaultProjectColor === color.id && <Check size={15} />}</button>)}</div></Row>
