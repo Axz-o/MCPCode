@@ -1,0 +1,410 @@
+/*
+ * MCP Code — Design Tokens
+ * Premium monochromatic dark/light chat workspace
+ * Font: Inter Variable (@fontsource-variable/inter)
+ * Animations: motion/react (framer-motion)
+ *
+ * Usage:
+ *   Import BEFORE chat.css and index.css:
+ *   import './design-tokens.css'
+ */
+
+/* ─────────────────────────────────────────────
+   INTER VARIABLE FONT
+   ───────────────────────────────────────────── */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/inter/wght-italic.css';
+
+/* ─────────────────────────────────────────────
+   ROOT — LIGHT MODE (default)
+   ───────────────────────────────────────────── */
+:root {
+
+  /* ── Typography ───────────────────────────── */
+  --font-sans: 'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+
+  /* ── Type scale (rem, 1rem = 16px assumed) ── */
+  --text-xs:   0.6875rem;  /* 11px */
+  --text-sm:   0.8125rem;  /* 13px */
+  --text-base: 0.9375rem;  /* 15px */
+  --text-md:   1rem;       /* 16px */
+  --text-lg:   1.125rem;   /* 18px */
+  --text-xl:   1.25rem;    /* 20px */
+  --text-2xl:  1.5rem;     /* 24px */
+  --text-3xl:  1.875rem;   /* 30px */
+
+  /* ── Font weights ─────────────────────────── */
+  --weight-normal:   400;
+  --weight-medium:   500;
+  --weight-semibold: 600;
+  --weight-bold:     700;
+
+  /* ── Line heights ─────────────────────────── */
+  --leading-tight:   1.25;
+  --leading-snug:    1.375;
+  --leading-normal:  1.5;
+  --leading-relaxed: 1.625;
+  --leading-loose:   1.75;
+
+  /* ── Letter spacings ──────────────────────── */
+  --tracking-tight:  -0.04em;
+  --tracking-snug:   -0.025em;
+  --tracking-normal:  0em;
+  --tracking-wide:    0.04em;
+  --tracking-wider:   0.08em;
+  --tracking-widest:  0.14em;
+  --tracking-caps:    0.10em;    /* eyebrow / caption labels */
+
+  /* ── Spacing scale (4px base) ─────────────── */
+  --space-0:    0px;
+  --space-px:   1px;
+  --space-0_5:  2px;
+  --space-1:    4px;
+  --space-1_5:  6px;
+  --space-2:    8px;
+  --space-2_5: 10px;
+  --space-3:   12px;
+  --space-3_5: 14px;
+  --space-4:   16px;
+  --space-5:   20px;
+  --space-6:   24px;
+  --space-7:   28px;
+  --space-8:   32px;
+  --space-10:  40px;
+  --space-12:  48px;
+  --space-14:  56px;
+  --space-16:  64px;
+  --space-20:  80px;
+
+  /* ── Border radii ─────────────────────────── */
+  --radius-sm:   6px;
+  --radius-md:   9px;
+  --radius-lg:  12px;
+  --radius-xl:  16px;
+  --radius-2xl: 20px;
+  --radius-pill: 999px;
+
+  /* ── Sidebar / layout ─────────────────────── */
+  --sidebar-width:           254px;
+  --sidebar-collapsed-width:  60px;
+  --titlebar-height:          40px;
+  --composer-min-height:      52px;
+  --header-height:            48px;
+
+  /* ── Z-index layers ───────────────────────── */
+  --z-below:    -1;
+  --z-base:      0;
+  --z-raised:   10;
+  --z-dropdown: 40;
+  --z-sticky:   50;
+  --z-overlay:  60;
+  --z-modal:    70;
+  --z-toast:    80;
+  --z-tooltip:  90;
+
+  /* ── Transitions ──────────────────────────── */
+  --duration-instant:  80ms;
+  --duration-fast:    150ms;
+  --duration-normal:  220ms;
+  --duration-slow:    350ms;
+  --duration-reveal:  400ms;
+
+  --ease-in:      cubic-bezier(0.4, 0, 1, 1);
+  --ease-out:     cubic-bezier(0, 0, 0.2, 1);
+  --ease-in-out:  cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-snap:    cubic-bezier(0.22, 1, 0.36, 1);  /* used for reveals */
+
+  --transition-fast:   var(--duration-fast)   var(--ease-out);
+  --transition-normal: var(--duration-normal)  var(--ease-out);
+  --transition-snap:   var(--duration-normal)  var(--ease-snap);
+  --transition-reveal: var(--duration-reveal)  var(--ease-snap);
+
+  /* ── Spring animation presets (JS/motion) ──
+     These are CSS-custom-property hints so JS code
+     can read them. The actual spring params live in
+     motion.ts; keep them in sync.           ── */
+  --spring-stiffness-quick:  420;
+  --spring-damping-quick:     35;
+  --spring-stiffness-gentle: 280;
+  --spring-damping-gentle:    32;
+  --spring-mass:             0.9;
+
+  /* ── LIGHT MODE — Color Palette ───────────── */
+
+  /* Neutrals: warm-tinted grays */
+  --color-neutral-0:   #ffffff;
+  --color-neutral-50:  #f9f9f8;
+  --color-neutral-100: #f2f2f1;
+  --color-neutral-150: #ebebea;
+  --color-neutral-200: #e3e4e2;
+  --color-neutral-300: #d2d4d1;
+  --color-neutral-400: #b0b3ae;
+  --color-neutral-500: #8e9290;
+  --color-neutral-600: #6b706e;
+  --color-neutral-700: #4a4f4d;
+  --color-neutral-800: #2d3230;
+  --color-neutral-850: #1e2422;
+  --color-neutral-900: #141917;
+  --color-neutral-950: #0d1210;
+  --color-neutral-1000:#060a08;
+
+  /* Semantic surface tokens — LIGHT */
+  --bg:              var(--color-neutral-100);   /* page backdrop */
+  --bg-secondary:    var(--color-neutral-150);
+  --surface:         var(--color-neutral-0);     /* card / input */
+  --surface-raised:  var(--color-neutral-50);    /* hover card */
+  --surface-sunken:  var(--color-neutral-200);   /* code blocks */
+  --sidebar-bg:      var(--color-neutral-100);
+  --overlay-bg:      rgba(0, 0, 0, 0.32);
+
+  /* Borders */
+  --border:          var(--color-neutral-200);
+  --border-soft:     var(--color-neutral-150);
+  --border-strong:   var(--color-neutral-300);
+  --border-focus:    var(--color-accent);
+
+  /* Text */
+  --text-primary:    var(--color-neutral-900);
+  --text-secondary:  var(--color-neutral-600);
+  --text-muted:      var(--color-neutral-500);
+  --text-disabled:   var(--color-neutral-400);
+  --text-inverse:    var(--color-neutral-0);
+  --text-on-accent:  var(--color-neutral-0);
+
+  /* Accent (green-sage monochrome) */
+  --color-accent-50:  #edf5f0;
+  --color-accent-100: #d5eae0;
+  --color-accent-200: #aacfbc;
+  --color-accent-300: #77b097;
+  --color-accent-400: #4f9478;
+  --color-accent-500: #3a7a63;   /* primary accent */
+  --color-accent-600: #2d6350;
+  --color-accent-700: #1f4a3b;
+  --color-accent-800: #143329;
+  --color-accent-900: #0b1f19;
+
+  --color-accent:         var(--color-accent-500);
+  --color-accent-hover:   var(--color-accent-600);
+  --color-accent-subtle:  var(--color-accent-50);
+  --color-accent-muted:   var(--color-accent-200);
+  --color-accent-ink:     var(--color-neutral-0);
+
+  /* Interactive */
+  --interactive-hover:   var(--color-neutral-150);
+  --interactive-active:  var(--color-neutral-200);
+  --interactive-selected-bg: var(--color-accent-50);
+  --interactive-selected-border: var(--color-accent-200);
+
+  /* Status */
+  --color-success:        #2d7d57;
+  --color-success-bg:     #e8f5ee;
+  --color-warning:        #9a6f20;
+  --color-warning-bg:     #fdf3dc;
+  --color-danger:         #b93838;
+  --color-danger-bg:      #fdeaea;
+  --color-info:           #2258a0;
+  --color-info-bg:        #e8eef8;
+
+  /* Scrollbars */
+  --scroll-thumb:       rgba(0, 0, 0, 0.18);
+  --scroll-thumb-hover: rgba(0, 0, 0, 0.30);
+  --scroll-track:       transparent;
+
+  /* Shadows */
+  --shadow-xs:  0 1px 2px rgba(0,0,0,0.06);
+  --shadow-sm:  0 2px 6px rgba(0,0,0,0.08), 0 1px 2px rgba(0,0,0,0.04);
+  --shadow-md:  0 4px 16px rgba(0,0,0,0.10), 0 1px 4px rgba(0,0,0,0.05);
+  --shadow-lg:  0 12px 40px rgba(0,0,0,0.14), 0 2px 8px rgba(0,0,0,0.06);
+  --shadow-xl:  0 24px 80px rgba(0,0,0,0.18), 0 4px 16px rgba(0,0,0,0.08);
+  --shadow-popover: 0 8px 32px rgba(0,0,0,0.12), 0 2px 8px rgba(0,0,0,0.06);
+  --shadow-modal:   0 32px 96px rgba(0,0,0,0.20), 0 4px 16px rgba(0,0,0,0.08);
+
+  /* Accent glow (subtle ambient) */
+  --shadow-accent-glow: 0 0 24px rgba(58,122,99,0.12);
+
+  /* ── Composer specific ─────────────────────── */
+  --composer-bg:       var(--surface);
+  --composer-border:   var(--border);
+  --composer-radius:   var(--radius-xl);
+  --composer-shadow:   var(--shadow-md);
+
+  /* ── Code block ───────────────────────────── */
+  --code-bg:            var(--color-neutral-900);
+  --code-text:          var(--color-neutral-100);
+  --code-border:        var(--color-neutral-800);
+  --code-radius:        var(--radius-md);
+
+  /* ── Message bubble ───────────────────────── */
+  --bubble-user-bg:     var(--color-neutral-900);
+  --bubble-user-text:   var(--color-neutral-50);
+  --bubble-assist-bg:   transparent;
+  --bubble-assist-text: var(--text-primary);
+}
+
+/* ─────────────────────────────────────────────
+   DARK MODE
+   ───────────────────────────────────────────── */
+[data-theme='dark'] {
+
+  /* Neutrals (dark inverted) */
+  --color-neutral-0:   #0c0f0e;
+  --color-neutral-50:  #111614;
+  --color-neutral-100: #161b19;
+  --color-neutral-150: #1b2220;
+  --color-neutral-200: #222a27;
+  --color-neutral-300: #2e3835;
+  --color-neutral-400: #445050;
+  --color-neutral-500: #5f6e6a;
+  --color-neutral-600: #7e9089;
+  --color-neutral-700: #a3b5ae;
+  --color-neutral-800: #c8d6d0;
+  --color-neutral-850: #dce7e3;
+  --color-neutral-900: #edf3f0;
+  --color-neutral-950: #f5f9f7;
+  --color-neutral-1000:#fafcfb;
+
+  /* Semantic surface tokens — DARK */
+  --bg:              var(--color-neutral-0);
+  --bg-secondary:    var(--color-neutral-50);
+  --surface:         var(--color-neutral-100);
+  --surface-raised:  var(--color-neutral-150);
+  --surface-sunken:  var(--color-neutral-0);
+  --sidebar-bg:      var(--color-neutral-50);
+  --overlay-bg:      rgba(0, 0, 0, 0.60);
+
+  /* Borders */
+  --border:          var(--color-neutral-200);
+  --border-soft:     var(--color-neutral-150);
+  --border-strong:   var(--color-neutral-300);
+
+  /* Text */
+  --text-primary:    var(--color-neutral-950);
+  --text-secondary:  var(--color-neutral-700);
+  --text-muted:      var(--color-neutral-500);
+  --text-disabled:   var(--color-neutral-400);
+  --text-inverse:    var(--color-neutral-0);
+  --text-on-accent:  var(--color-neutral-0);
+
+  /* Accent (brighter for dark backgrounds) */
+  --color-accent-50:  #0d1f19;
+  --color-accent-100: #122a21;
+  --color-accent-200: #1a3d2f;
+  --color-accent-300: #245440;
+  --color-accent-400: #336b54;
+  --color-accent-500: #52936e;   /* primary accent in dark */
+  --color-accent-600: #72b08e;
+  --color-accent-700: #9ccbb0;
+  --color-accent-800: #c1dfd1;
+  --color-accent-900: #e0f0e8;
+
+  --color-accent:        var(--color-accent-600);
+  --color-accent-hover:  var(--color-accent-700);
+  --color-accent-subtle: var(--color-accent-100);
+  --color-accent-muted:  var(--color-accent-300);
+  --color-accent-ink:    var(--color-neutral-0);
+
+  /* Interactive */
+  --interactive-hover:   var(--color-neutral-200);
+  --interactive-active:  var(--color-neutral-300);
+  --interactive-selected-bg:     var(--color-accent-100);
+  --interactive-selected-border: var(--color-accent-300);
+
+  /* Status — dark variants */
+  --color-success:    #68c991;
+  --color-success-bg: #0d2a1c;
+  --color-warning:    #e8b96a;
+  --color-warning-bg: #2a1f08;
+  --color-danger:     #e88e8e;
+  --color-danger-bg:  #2a0f0f;
+  --color-info:       #80aadf;
+  --color-info-bg:    #0e1f38;
+
+  /* Scrollbars */
+  --scroll-thumb:       rgba(255,255,255,0.14);
+  --scroll-thumb-hover: rgba(255,255,255,0.24);
+
+  /* Shadows (darker, more pronounced) */
+  --shadow-xs:  0 1px 2px rgba(0,0,0,0.30);
+  --shadow-sm:  0 2px 6px rgba(0,0,0,0.40), 0 1px 2px rgba(0,0,0,0.20);
+  --shadow-md:  0 4px 16px rgba(0,0,0,0.50), 0 1px 4px rgba(0,0,0,0.25);
+  --shadow-lg:  0 12px 40px rgba(0,0,0,0.60), 0 2px 8px rgba(0,0,0,0.30);
+  --shadow-xl:  0 24px 80px rgba(0,0,0,0.70), 0 4px 16px rgba(0,0,0,0.35);
+  --shadow-popover: 0 8px 32px rgba(0,0,0,0.55), 0 2px 8px rgba(0,0,0,0.30);
+  --shadow-modal:   0 32px 96px rgba(0,0,0,0.75), 0 4px 16px rgba(0,0,0,0.40);
+
+  --shadow-accent-glow: 0 0 32px rgba(82,147,110,0.18);
+
+  /* Code block */
+  --code-bg:    var(--color-neutral-0);
+  --code-text:  var(--color-neutral-900);
+  --code-border: var(--color-neutral-100);
+
+  /* Message bubble */
+  --bubble-user-bg:   var(--color-neutral-200);
+  --bubble-user-text: var(--color-neutral-950);
+}
+
+/* ─────────────────────────────────────────────
+   GLOBAL BASE RESET (applied via design-tokens)
+   ───────────────────────────────────────────── */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv05' 1, 'cv08' 1, 'cv10' 1;  /* Inter alternates: rounded quotes, etc. */
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--weight-normal);
+  line-height: var(--leading-normal);
+  color: var(--text-primary);
+  background: var(--bg);
+  margin: 0;
+  overflow: hidden;
+}
+
+/* Scrollbar styling — custom track */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--scroll-thumb) var(--scroll-track);
+}
+*::-webkit-scrollbar        { width: 6px; height: 6px; }
+*::-webkit-scrollbar-track  { background: var(--scroll-track); }
+*::-webkit-scrollbar-thumb  { background: var(--scroll-thumb); border-radius: 3px; }
+*::-webkit-scrollbar-thumb:hover { background: var(--scroll-thumb-hover); }
+
+/* Global focus ring */
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+/* Selection */
+::selection {
+  background: var(--color-accent-200);
+  color: var(--color-accent-800);
+}
+
+[data-theme='dark'] ::selection {
+  background: var(--color-accent-300);
+  color: var(--color-neutral-950);
+}
+
+/* Reduced motion override */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
