@@ -14,6 +14,7 @@ import uvicorn
 from . import __version__
 from .server import create_server
 from .service import Service
+from .chat import ChatRuntime
 from .tasks import TaskRunner, detect
 
 MAX_REQUEST = 2_500_000
@@ -23,6 +24,7 @@ class DesktopBridge:
     def __init__(self, service: Service | None = None):
         self.service = service or Service()
         self.tasks = TaskRunner(self.service)
+        self.chat = ChatRuntime(self.service.store)
         self.server: uvicorn.Server | None = None
         self.server_thread: threading.Thread | None = None
         self.port: int | None = None
@@ -103,6 +105,12 @@ class DesktopBridge:
             "add_project": lambda root, name=None: service.add_project(root, name),
             "remove_project": lambda project_id: service.remove_project(project_id),
             "set_active": lambda project_id: store.set_active(project_id),
+            "rename_project": lambda project_id, name: store.rename_project(project_id, name),
+            "chat_status": self.chat.status,
+            "chat_set_key": self.chat.set_key,
+            "chat_clear_key": self.chat.clear_key,
+            "chat_history": self.chat.history,
+            "chat_send": self.chat.send,
             "set_permissions": self._set_permissions,
             "set_interpreter": self._set_interpreter,
             "list_files": service.list_files,

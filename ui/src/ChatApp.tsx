@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { open } from '@tauri-apps/plugin-dialog'
+import { invoke } from '@tauri-apps/api/core'
+import { getCurrentWindow } from '@tauri-apps/api/window'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { ArrowUp, Check, ChevronDown, CircleAlert, FilePenLine, FolderPlus, KeyRound, Minus, MoreHorizontal, PanelLeftClose, PanelLeftOpen, Settings2, ShieldCheck, Square, X } from 'lucide-react'
+import { addedProjectId, call, type Change, type Snapshot, type Task, type TunnelStatus } from './api'
+import { loadAppearance, saveAppearance, type AppearanceSettings, type ProjectColor, type ProjectIconName } from './appearance'
+import { loadProjectAppearances, saveProjectAppearances, getProjectAppearance, projectColors, projectIcons, type ProjectAppearances } from './projectAppearance'
+import { ProjectGlyph } from './ProjectGlyph'
+import { MicoAvatar } from './MicoAvatar'
+import { gentle } from './motion'
+import './chat.css'
+
+type ChatMessage = { id: number; project_id: number; role: 'user' | 'assistant'; content: string; model: string | null; created_at: string }
+type ChatStatus = { provider: string; model: string; configured: boolean }
+type AvailableTask = { key: string; command: string[]; requires_local_approval: boolean }
+type SettingsTab = 'connections' | 'permissions' | 'appearance'
+const windowHandle = getCurrentWindow()
+const mac = /Mac/.test(navigator.platform)
+
+function ChatTitlebar({ name, sidebar, onSidebar }: { name: string; sidebar: boolean; onSidebar: () => void }) {
+  const [maximized, setMaximized] = useState(false)
+  useEffect(() => { if (!mac) void windowHandle.isMaximized().then(setMaximized) }, [])
+  if (mac) return null
+  return <div className="chat-titlebar">
+    <button type="button" className="chat-window-control" aria-label={sidebar ? 'Hide projects' : 'Show projects'} onClick={onSidebar}>{sidebar ? <PanelLeftClose size={16} /> : <PanelLeftOpen size={16} />}</button>
+    <button type="button" className="chat-drag" aria-label="Drag window" onMouseDown={event => { if (event.buttons !== 1) return; if (event.detail === 2) void windowHandle.toggleMaximize().then(() => windowHandle.isMaximized().then(setMaximized)); else void windowHandle.startDragging() }}><span>MCP Code</span><span className="chat-titlebar-divider">/</span><span>{name}</span></button>
+    <div className="chat-window-controls"><button type="button" aria-label="Minimize" onClick={() => void windowHandle.minimize()}><Minus size={15} /></button><button type="button" aria-label={maximized ? 'Restore' : 'Maximize'} onClick={() => void windowHandle.toggleMaximize().then(() => windowHandle.isMaximized().then(setMaximized))}><Square size={12} /></button><button type="button" aria-label="Close" onClick={() => void windowHandle.close()}><X size={16} /></button></div>
+  </div>
+}
+
+function formatTime(value: string) {
+  const date = new Date(`${value.replace(' ', 'T')}Z`)
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+function App() {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
+  const [projectId, setProjectId] = useState<number | null>(null)
+  const [messages, setMessages] = useState<ChatMessage[]>([])
+  const [chatStatus, setChatStatus] = useState<ChatStatus | null>(null)
+  const [tunnel, setTunnel] = useState<TunnelStatus | null>(null)
+  const [draft, setDraft] = useState('')
+  const [keyDraft, setKeyDraft] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [settings, setSettings] = useState<SettingsTab | null>(null)
+  const [editingProject, setEditingProject] = useState(false)
+  const [projectNameDraft, setProjectNameDraft] = useState('')
+  const [projectIconDraft, setProjectIconDraft] = useState<ProjectIconName>('folder')
+  const [projectColorDraft, setProjectColorDraft] = useState<ProjectColor>('slate')
+  const [projectColorChanged, setProjectColorChanged] = useState(false)
+  const [sidebar, setSidebar] = useState(true)
+  const [appearance, setAppearance] = useState<AppearanceSettings>(loadAppearance)
+  const [projectAppearances, setProjectAppearances] = useState<ProjectAppearances>(loadProjectAppearances)
+  const [systemDark, setSystemDark] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches)
+  const [confirm, setConfirm] = useState<{ title: string; detail: string; action: () => Promise<unknown> } | null>(null)
+  const [changeDiff, setChangeDiff] = useState<{ id: number; text: string } | null>(null)
+  const [availableTasks, setAvailableTasks] = useState<AvailableTask[]>([])
+  const endRef = useRef<HTMLDivElement>(null)
+  const activeProjectRef = useRef<number | null>(null)
+  const reduced = useReducedMotion() || appearance.reducedMotion
+  const theme = appearance.theme === 'system' ? (systemDark ? 'dark' : 'light') : appearance.theme
+  const project = snapshot?.projects.find(item => item.id === projectId) ?? null
+  const projectChanges = snapshot?.changes.filter(item => item.project_id === projectId) ?? []
+  const projectTasks = snapshot?.tasks.filter(item => item.project_id === projectId) ?? []
+  const pendingChanges = projectChanges.filter(item => item.status === 'pending')
+  const pendingTasks = projectTasks.filter(item => item.status === 'pending')
+  const runningTasks = projectTasks.filter(item => item.status === 'running')
+  const pendingCount = pendingChanges.length + pendingTasks.length
+
+  const refresh = useCallback(async () => {
+    try {
+      const result = await call<Snapshot>('snapshot')
+      setSnapshot(result)
+      setProjectId(current => current && result.projects.some(item => item.id === current) ? current : result.projects.find(item => item.active)?.id ?? result.projects[0]?.id ?? null)
+    } catch (cause) { setError(`Local backend unavailable: ${String(cause)}`) }
+  }, [])
+  useEffect(() => { void refresh(); const timer = window.setInterval(() => void refresh(), 3500); return () => window.clearInterval(timer) }, [refresh])
+  useEffect(() => { void call<ChatStatus>('chat_status').then(setChatStatus).catch(cause => setError(String(cause))) }, [])
+  useEffect(() => { void invoke<TunnelStatus>('tunnel_status').then(setTunnel).catch(() => {}) }, [settings])
+  useEffect(() => {
+    if (!projectId) return
+    let active = true
+    void call<ChatMessage[]>('chat_history', { project_id: projectId }).then(result => { if (active) setMessages(result) }).catch(cause => { if (active) setError(String(cause)) })
+    return () => { active = false }
+  }, [projectId])
+  useEffect(() => { activeProjectRef.current = projectId }, [projectId])
+  useEffect(() => {
+    if (!projectId) return
+    let active = true
+    void call<{ tasks: AvailableTask[] }>('list_available_tasks', { project_id: projectId }).then(result => { if (active) setAvailableTasks(result.tasks) }).catch(() => { if (active) setAvailableTasks([]) })
+    return () => { active = false }
+  }, [projectId])
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'end' }) }, [messages, busy, reduced])
+  useEffect(() => { saveAppearance(appearance) }, [appearance])
+  useEffect(() => { saveProjectAppearances(projectAppearances) }, [projectAppearances])
+  useEffect(() => { const media = window.matchMedia('(prefers-color-scheme: dark)'); const listener = (event: MediaQueryListEvent) => setSystemDark(event.matches); media.addEventListener('change', listener); return () => media.removeEventListener('change', listener) }, [])
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.documentElement.dataset.style = appearance.style
+    document.documentElement.dataset.accent = appearance.accent
+    document.documentElement.dataset.density = appearance.density
+    document.documentElement.dataset.typeSize = appearance.typeSize
+    document.documentElement.style.colorScheme = theme
+  }, [theme, appearance])
+
+  async function addProject() {
+    try {
+      const root = await open({ directory: true, multiple: false, title: 'Choose a project folder' })
+      if (typeof root !== 'string') return
+      const result = await call<unknown>('add_project', { root })
+      const id = addedProjectId(result)
+      if (id === null) throw new Error('Invalid project response')
+      await call('set_active', { project_id: id })
+      activeProjectRef.current = id
+      setProjectId(id)
+      await refresh()
+    } catch (cause) { setError(String(cause)) }
+  }
+  async function selectProject(id: number) {
+    activeProjectRef.current = id
+    setProjectId(id)
+    setDraft('')
+    setError(null)
+    try { await call('set_active', { project_id: id }); await refresh() } catch (cause) { setError(String(cause)) }
+  }
+  async function send() {
+    const text = draft.trim()
+    if (!project || !text || busy || !chatStatus?.configured) return
+    setBusy(true); setError(null)
+    try {
+      const exchange = await call<ChatMessage[]>('chat_send', { project_id: project.id, text })
+      if (activeProjectRef.current === project.id) setMessages(current => [...current, ...exchange])
+      setDraft('')
+    } catch (cause) { setError(String(cause)) }
+    finally { setBusy(false) }
+  }
+  async function connectKey() {
+    try { setChatStatus(await call<ChatStatus>('chat_set_key', { key: keyDraft.trim() })); setKeyDraft(''); setError(null) }
+    catch (cause) { setError(String(cause)) }
+  }
+  async function runAction(method: string, params: Record<string, string | number | boolean | { [key: string]: boolean }> = {}) {
+    try { await call(method, params); await refresh(); setError(null) }
+    catch (cause) { setError(String(cause)) }
+  }
+  function confirmAction(title: string, detail: string, action: () => Promise<unknown>) { setConfirm({ title, detail, action }) }
+  async function approveChange(change: Change) {
+    if (!changeDiff || changeDiff.id !== change.id) { setError('Review the diff before approving this change.'); return }
+    confirmAction('Approve file change?', `${change.kind} · ${change.path}\nThe backend will check project permissions and file state again.`, () => runAction('approve_change', { change_id: change.id }))
+  }
+  function approveTask(task: Task) {
+    const command = availableTasks.find(item => item.key === task.task_key)?.command
+    if (!command) { setError('The fixed command is no longer available. This task cannot be approved here.'); return }
+    confirmAction('Run approved task?', `${task.task_key}\n${command.join(' ')}\n\nThis fixed command runs as your local user. Continue only for a trusted project.`, () => runAction('approve_task', { task_id: task.id }))
+  }
+  const avatarState = runningTasks.length ? 'working' : busy ? 'working' : 'default'
+
+  return <div className={`chat-app ${sidebar ? '' : 'chat-sidebar-hidden'}`}>
+    <ChatTitlebar name={project?.name ?? 'Chat'} sidebar={sidebar} onSidebar={() => setSidebar(value => !value)} />
+    <div className="chat-frame">
+      <aside className="chat-sidebar" aria-label="Projects">
+        <div className="chat-sidebar-brand"><span className="chat-brand-mark">AX</span><span><strong>MCP Code</strong><small>Workspace</small></span></div>
+        <div className="chat-sidebar-heading"><span>Projects</span><button type="button" aria-label="Add project" title="Add project" onClick={() => void addProject()}><FolderPlus size={17} /></button></div>
+        <div className="chat-project-list">{snapshot?.projects.map(item => <button type="button" key={item.id} className={`chat-project-row ${item.id === projectId ? 'selected' : ''}`} onClick={() => void selectProject(item.id)} aria-current={item.id === projectId ? 'page' : undefined}><ProjectGlyph project={item} overrides={projectAppearances} defaults={appearance} theme={theme} size={18} /><span><strong>{item.name}</strong><small>{item.root}</small></span>{item.id === projectId && <span className="chat-project-selected-dot" />}</button>)}{snapshot && !snapshot.projects.length && <p className="chat-sidebar-empty">Add a folder to begin.</p>}</div>
+        <div className="chat-sidebar-foot"><button type="button" onClick={() => setSettings('connections')}><span className={`chat-health-dot ${chatStatus?.configured ? 'online' : ''}`} />{chatStatus?.configured ? 'OpenAI API configured' : 'Connect AI'}<ChevronDown size={14} /></button><button type="button" aria-label="Settings" title="Settings" onClick={() => setSettings('connections')}><Settings2 size={18} /></button></div>
+      </aside>
+      <main className="chat-main">
+        <header className="chat-header"><div className="chat-header-project"><button type="button" className="chat-project-toggle" onClick={() => setSidebar(value => !value)} aria-label={sidebar ? 'Hide projects' : 'Show projects'}>{sidebar ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}</button><div><strong>{project?.name ?? 'Choose a project'}</strong><span>{project ? 'Conversation in this workspace' : 'Add a local folder to begin'}</span></div>{project && <button type="button" className="chat-icon-button" aria-label="Edit project" title="Edit project" onClick={() => { const current = getProjectAppearance(project, projectAppearances, appearance); setProjectNameDraft(project.name); setProjectIconDraft(current.icon); setProjectColorDraft(current.palette.id); setProjectColorChanged(false); setEditingProject(true) }}><MoreHorizontal size={19} /></button>}</div><div className="chat-header-actions"><button type="button" className="chat-model-button" onClick={() => setSettings('connections')} aria-label="AI model and connection"><span className={`chat-health-dot ${chatStatus?.configured ? 'online' : ''}`} /><span>{chatStatus?.configured ? chatStatus.model : 'No AI connected'}</span><ChevronDown size={14} /></button><button type="button" className="chat-icon-button chat-settings-button" aria-label="Settings" onClick={() => setSettings('connections')}><Settings2 size={18} /></button></div></header>
+        {error && <div className="chat-error" role="alert"><CircleAlert size={17} /><span>{error}</span><button type="button" aria-label="Dismiss error" onClick={() => setError(null)}><X size={15} /></button></div>}
+        {project && pendingCount > 0 && <div className="chat-approval-notice"><ShieldCheck size={16} /><span>{pendingCount} {pendingCount === 1 ? 'item needs' : 'items need'} your approval</span><button type="button" onClick={() => setSettings('permissions')}>Review <ChevronDown size={14} /></button></div>}
+        <div className="chat-transcript" aria-label="Conversation history"><div className="chat-transcript-inner">
+          {!project ? <div className="chat-welcome"><MicoAvatar state="default" size={92} reducedMotion={reduced} /><h1>Start with a project.</h1><p>Choose a local folder. MCP Code keeps file changes and tasks behind your approval.</p><button type="button" className="chat-primary" onClick={() => void addProject()}><FolderPlus size={17} /> Add project</button></div>
+            : messages.length === 0 ? <div className="chat-welcome"><MicoAvatar state={avatarState} size={92} reducedMotion={reduced} label={busy ? 'Mico is thinking' : 'Mico is ready'} /><h1>What shall we work on?</h1><p>Ask about {project.name}. This chat can discuss your code; it does not read or edit files automatically.</p>{!chatStatus?.configured && <button type="button" className="chat-primary" onClick={() => setSettings('connections')}><KeyRound size={17} /> Connect OpenAI API</button>}</div>
+              : <div className="chat-messages">{messages.map(message => <article key={message.id} className={`chat-message chat-message-${message.role}`}><div className="chat-message-avatar">{message.role === 'assistant' ? <MicoAvatar state="default" size={34} reducedMotion={reduced} label="Mico" /> : <span>You</span>}</div><div className="chat-message-body"><div className="chat-message-meta"><strong>{message.role === 'assistant' ? 'Mico' : 'You'}</strong><time dateTime={`${message.created_at.replace(' ', 'T')}Z`}>{formatTime(message.created_at)}</time></div><p>{message.content}</p></div></article>)}{busy && <div className="chat-thinking"><MicoAvatar state="working" size={34} reducedMotion={reduced} label="Mico is thinking" /><span>Mico is thinking…</span></div>}</div>}
+          {project && (pendingCount > 0 || runningTasks.length > 0 || projectChanges.some(item => item.status === 'approved')) && <section className="chat-work-feed" aria-label="Project work"><div className="chat-work-feed-heading"><strong>Project work</strong><span>Local records</span></div>
+            {runningTasks.map(task => <div className="chat-work-row" key={`running-${task.id}`}><span className="chat-work-icon"><ShieldCheck size={16} /></span><div><strong>{task.task_key}</strong><small>Running locally{task.output ? ` · ${task.output.slice(-100)}` : ''}</small></div><button type="button" onClick={() => void runAction('cancel_task', { task_id: task.id })}>Cancel</button></div>)}
+            {pendingChanges.map(change => <div className="chat-work-row-wrap" key={`change-${change.id}`}><div className="chat-work-row"><span className="chat-work-icon"><FilePenLine size={16} /></span><div><strong>{change.path}</strong><small>{change.kind} · change awaits your approval</small></div><button type="button" onClick={() => void call<{ diff: string }>('get_change_diff', { change_id: change.id }).then(result => setChangeDiff({ id: change.id, text: result.diff })).catch(cause => setError(String(cause)))}>Review</button></div>{changeDiff?.id === change.id && <div className="chat-work-detail"><pre>{changeDiff.text}</pre><div><button type="button" onClick={() => confirmAction('Reject file change?', `${change.path} will not be applied.`, () => runAction('reject_change', { change_id: change.id }))}>Reject</button><button type="button" className="chat-primary" onClick={() => void approveChange(change)}>Approve change</button></div></div>}</div>)}
+            {pendingTasks.map(task => <div className="chat-work-row" key={`task-${task.id}`}><span className="chat-work-icon"><ShieldCheck size={16} /></span><div><strong>{task.task_key}</strong><small>Fixed task · awaiting local approval</small></div><button type="button" onClick={() => confirmAction('Reject task?', task.task_key, () => runAction('reject_task', { task_id: task.id }))}>Reject</button><button type="button" onClick={() => approveTask(task)}>Review & run</button></div>)}
+            {projectChanges.filter(item => item.status === 'approved').slice(0, 3).map(change => <div className="chat-work-row" key={`approved-${change.id}`}><span className="chat-work-icon"><Check size={16} /></span><div><strong>{change.path}</strong><small>Approved {change.kind}</small></div></div>)}
+          </section>}
+          <div ref={endRef} /></div></div>
+        <div className="chat-composer-area"><div className="chat-composer"><textarea aria-label="Message to Mico" placeholder={!project ? 'Choose a project first' : !chatStatus?.configured ? 'Connect OpenAI API to start chatting' : `Ask Mico about ${project.name}…`} value={draft} onChange={event => setDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); void send() } }} disabled={!project || !chatStatus?.configured || busy} rows={2} maxLength={6000} /><div className="chat-composer-bottom"><span>{project ? 'Enter to send · Shift+Enter for new line' : 'Local projects stay on your device'}</span><button type="button" aria-label="Send message" disabled={!project || !chatStatus?.configured || !draft.trim() || busy} onClick={() => void send()}><ArrowUp size={17} /></button></div></div><p className="chat-composer-note">Only your messages and the project name are sent to OpenAI. File access and task execution stay under local controls.</p></div>
+      </main>
+    </div>
+    <AnimatePresence>{settings && <><motion.div className="chat-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setSettings(null)} /><motion.aside className="chat-settings" role="dialog" aria-modal="true" aria-label="Settings" initial={reduced ? false : { x: 420 }} animate={{ x: 0 }} exit={reduced ? { opacity: 0 } : { x: 420 }} transition={gentle}><div className="chat-settings-head"><div><span>MCP Code</span><h2>Settings</h2></div><button type="button" aria-label="Close settings" onClick={() => setSettings(null)}><X size={19} /></button></div><div className="chat-settings-tabs" role="tablist" aria-label="Settings sections">{(['connections', 'permissions', 'appearance'] as const).map(tab => <button key={tab} type="button" role="tab" aria-selected={settings === tab} onClick={() => setSettings(tab)}>{tab}</button>)}</div><div className="chat-settings-scroll">
+      {settings === 'connections' && <><section className="chat-settings-section"><h3>OpenAI API</h3><p>Chat uses {chatStatus?.model ?? 'GPT-5.4 mini'} through the OpenAI Responses API. An API key is required; ChatGPT sign-in and the MCP tunnel do not supply one.</p><div className={`chat-connection-state ${chatStatus?.configured ? 'connected' : ''}`}><span className="chat-health-dot" />{chatStatus?.configured ? 'API key configured for this session' : 'No API key configured'}</div><label className="chat-field">API key <input type="password" autoComplete="off" spellCheck={false} value={keyDraft} onChange={event => setKeyDraft(event.target.value)} placeholder="sk-…" /></label><div className="chat-settings-actions"><button type="button" className="chat-primary" disabled={!keyDraft.trim()} onClick={() => void connectKey()}>Connect</button><button type="button" disabled={!chatStatus?.configured} onClick={() => void call<ChatStatus>('chat_clear_key').then(setChatStatus).catch(cause => setError(String(cause)))}>Clear session key</button></div><small>The key stays in backend memory for this app session; it is not saved in project data. OPENAI_API_KEY from the app environment is also supported.</small></section><section className="chat-settings-section"><h3>Local MCP</h3><p>Optional for external MCP clients. Chat works through the API independently.</p><div className="chat-settings-line"><span>{snapshot?.server.state === 'running' ? `Running on 127.0.0.1:${snapshot.server.port}` : snapshot?.server.state === 'error' ? snapshot.server.error : 'Stopped'}</span><button type="button" onClick={() => void runAction(snapshot?.server.state === 'running' ? 'stop_mcp' : 'start_mcp', snapshot?.server.state === 'running' ? {} : { port: 8765 })}>{snapshot?.server.state === 'running' ? 'Stop' : 'Start'}</button></div><p className="chat-settings-footnote">Bearer authorization and local approval remain required.</p></section><section className="chat-settings-section"><h3>Secure Tunnel</h3><p>{tunnel?.state === 'process_running' ? 'Tunnel process running; remote connection is not verified.' : tunnel?.error ?? 'Tunnel process stopped.'}</p></section></>}
+      {settings === 'permissions' && <><section className="chat-settings-section"><h3>Project permissions</h3>{project ? <><p>{project.name} · {project.root}</p>{(['can_read', 'can_edit', 'can_delete', 'can_build'] as const).map(permission => <div className="chat-settings-line" key={permission}><span>{permission.replace('can_', '')}</span><button type="button" role="switch" aria-checked={!!project[permission]} onClick={() => { const value = !project[permission]; const action = () => runAction('set_permissions', { project_id: project.id, permissions: { [permission]: value } }); if (value && permission !== 'can_read') confirmAction(`Enable ${permission.replace('can_', '')} access?`, 'MCP clients may request this capability. File changes and tasks still require local approval.', action); else void action() }} className={`chat-switch ${project[permission] ? 'on' : ''}`}><span /></button></div>)}</> : <p>Choose a project first.</p>}</section><section className="chat-settings-section"><h3>Awaiting approval</h3>{pendingChanges.length === 0 && pendingTasks.length === 0 && <p>No pending changes or tasks for this project.</p>}{pendingChanges.map(change => <div className="chat-approval-item" key={`change-${change.id}`}><div><FilePenLine size={17} /><strong>{change.path}</strong><small>{change.kind} · proposed file change</small></div>{changeDiff?.id === change.id && <pre className="chat-diff">{changeDiff.text}</pre>}<div className="chat-settings-actions"><button type="button" onClick={() => void call<{ diff: string }>('get_change_diff', { change_id: change.id }).then(result => setChangeDiff({ id: change.id, text: result.diff })).catch(cause => setError(String(cause)))}>Review diff</button><button type="button" onClick={() => confirmAction('Reject file change?', `${change.path} will not be applied.`, () => runAction('reject_change', { change_id: change.id }))}>Reject</button><button type="button" className="chat-primary" disabled={changeDiff?.id !== change.id} onClick={() => void approveChange(change)}>Approve</button></div></div>)}{pendingTasks.map(task => <div className="chat-approval-item" key={`task-${task.id}`}><div><ShieldCheck size={17} /><strong>{task.task_key}</strong><small>Fixed local task · awaiting approval</small></div><div className="chat-settings-actions"><button type="button" onClick={() => confirmAction('Reject task?', task.task_key, () => runAction('reject_task', { task_id: task.id }))}>Reject</button><button type="button" className="chat-primary" onClick={() => approveTask(task)}>Approve & run</button></div></div>)}</section>{runningTasks.length > 0 && <section className="chat-settings-section"><h3>Running tasks</h3>{runningTasks.map(task => <div className="chat-approval-item" key={task.id}><strong>{task.task_key}</strong><pre className="chat-diff">{task.output || 'Running…'}</pre><button type="button" onClick={() => void runAction('cancel_task', { task_id: task.id })}>Cancel</button></div>)}</section>}{projectChanges.length > 0 && <section className="chat-settings-section"><h3>Modified files</h3>{projectChanges.filter(item => item.status === 'approved').slice(0, 8).map(change => <div className="chat-file-line" key={change.id}><Check size={15} />{change.path}</div>)}</section>}</>}
+      {settings === 'appearance' && <><section className="chat-settings-section"><h3>Theme</h3><p>Choose how the Chat workspace looks.</p><div className="chat-appearance-options">{(['system', 'light', 'dark'] as const).map(option => <button type="button" key={option} aria-pressed={appearance.theme === option} onClick={() => setAppearance(current => ({ ...current, theme: option }))}>{option}</button>)}</div></section><section className="chat-settings-section"><h3>Motion</h3><p>Mico and panels follow your reduced-motion preference.</p><div className="chat-settings-line"><span>Reduce motion</span><button type="button" role="switch" aria-checked={appearance.reducedMotion} className={`chat-switch ${appearance.reducedMotion ? 'on' : ''}`} onClick={() => setAppearance(current => ({ ...current, reducedMotion: !current.reducedMotion }))}><span /></button></div></section></>}
+    </div></motion.aside></>}</AnimatePresence>
+    <AnimatePresence>{editingProject && project && <><motion.div className="chat-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setEditingProject(false)} /><motion.section className="chat-project-editor" role="dialog" aria-modal="true" aria-label="Edit project" initial={reduced ? false : { opacity: 0, scale: .96, y: 8 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: .96, y: 8 }} transition={gentle}><div className="chat-editor-head"><ProjectGlyph project={project} overrides={projectAppearances} defaults={appearance} theme={theme} size={24} /><div><h2>Edit project</h2><p>Changes here do not rename the folder.</p></div><button type="button" aria-label="Close" onClick={() => setEditingProject(false)}><X size={18} /></button></div><label className="chat-field">Name <input value={projectNameDraft} maxLength={80} onChange={event => setProjectNameDraft(event.target.value)} /></label><span className="chat-field-label">Icon</span><div className="chat-editor-options">{projectIcons.map(item => { const Icon = item.component; return <button type="button" key={item.id} title={item.label} aria-label={projectIconDraft === item.id ? `${item.label}, selected` : item.label} aria-pressed={projectIconDraft === item.id} onClick={() => setProjectIconDraft(item.id)}><Icon size={18} /></button> })}</div><span className="chat-field-label">Accent</span><div className="chat-editor-options">{projectColors.map(color => <button type="button" key={color.id} title={color.label} aria-label={projectColorDraft === color.id ? `${color.label}, selected` : color.label} aria-pressed={projectColorDraft === color.id} onClick={() => { setProjectColorDraft(color.id); setProjectColorChanged(true) }}><span className="chat-color-dot" style={{ background: theme === 'dark' ? color.dark : color.light }} /></button>)}</div><div className="chat-editor-actions"><button type="button" onClick={() => setEditingProject(false)}>Cancel</button><button type="button" className="chat-primary" disabled={!projectNameDraft.trim()} onClick={() => void call('rename_project', { project_id: project.id, name: projectNameDraft }).then(async () => { setProjectAppearances(current => ({ ...current, [project.id]: { ...current[project.id], root: project.root, icon: projectIconDraft, color: projectColorDraft, ...(projectColorChanged ? { customAccent: undefined } : {}) } })); await refresh(); setEditingProject(false) }).catch(cause => setError(String(cause)))}>Save</button></div></motion.section></>}</AnimatePresence>
+    <AnimatePresence>{confirm && <><motion.div className="chat-overlay chat-confirm-overlay" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} /><motion.section className="chat-confirm" role="alertdialog" aria-modal="true" aria-label={confirm.title} initial={reduced ? false : { opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .96 }} transition={gentle}><ShieldCheck size={24} /><h2>{confirm.title}</h2><p>{confirm.detail}</p><div><button type="button" onClick={() => setConfirm(null)}>Cancel</button><button type="button" className="chat-primary" onClick={() => { const action = confirm.action; setConfirm(null); void action() }}>Continue</button></div></motion.section></>}</AnimatePresence>
+  </div>
+}
+
+export default App

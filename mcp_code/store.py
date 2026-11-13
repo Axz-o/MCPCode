@@ -46,6 +46,13 @@ class Store:
                     id INTEGER PRIMARY KEY, project_id INTEGER, kind TEXT NOT NULL,
                     detail TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
+                CREATE TABLE IF NOT EXISTS chat_messages (
+                    id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL,
+                    role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+                    content TEXT NOT NULL, model TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+                );
             """)
             columns = {row[1] for row in db.execute("PRAGMA table_info(projects)")}
             if "python_interpreter" not in columns:
@@ -80,10 +87,34 @@ class Store:
 
     def remove_project(self, project_id: int):
         with self.lock, self.connect() as db:
+            db.execute("DELETE FROM chat_messages WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM changes WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM tasks WHERE project_id=?", (project_id,))
             db.execute("UPDATE events SET project_id=NULL WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM projects WHERE id=?", (project_id,))
+
+    def rename_project(self, project_id: int, name: str):
+        clean = name.strip()
+        if not clean or len(clean) > 80 or any(ord(char) < 32 for char in clean):
+            raise ValueError("Project name must be 1–80 printable characters")
+        with self.lock, self.connect() as db:
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+                raise KeyError("Unknown project")
+            db.execute("UPDATE projects SET name=? WHERE id=?", (clean, project_id))
+        return self.project(project_id)
+
+    def chat_messages(self, project_id: int, limit: int = 100):
+        self.project(project_id)
+        with self.connect() as db:
+            rows = db.execute("SELECT id,project_id,role,content,model,created_at FROM chat_messages WHERE project_id=? ORDER BY id DESC LIMIT ?", (project_id, min(max(limit, 1), 100)))
+            return [dict(row) for row in reversed(rows.fetchall())]
+
+    def add_chat_exchange(self, project_id: int, user_text: str, assistant_text: str, model: str):
+        self.project(project_id)
+        with self.lock, self.connect() as db:
+            db.execute("INSERT INTO chat_messages(project_id,role,content) VALUES(?,?,?)", (project_id, "user", user_text))
+            db.execute("INSERT INTO chat_messages(project_id,role,content,model) VALUES(?,?,?,?)", (project_id, "assistant", assistant_text, model))
+        return self.chat_messages(project_id, 2)
 
     def set_active(self, project_id: int):
         with self.lock, self.connect() as db:
