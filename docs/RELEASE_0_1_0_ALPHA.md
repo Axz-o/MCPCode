@@ -47,6 +47,7 @@ The hashes are also in [SHA256SUMS-0.1.0.txt](SHA256SUMS-0.1.0.txt). The NSIS te
 
 - A real ChatGPT Web + Secure Tunnel connection and the full add/propose/approve/reject/task workflow in the installed application were not exercised in this session. Automated backend tests cover representative security behavior, but do not replace the manual flow.
 - The fresh-install onboarding is a short project prompt, not the full guided connection wizard described in the product brief.
+- Mico was visible in the installed Home screen; its full blink, gaze and click reactions were not reverified in the packaged build during this release pass.
 - The backend does not record individual read-only tool calls or AI conversation messages. Code labels the data as project activity. There is no native AI provider adapter, account, cloud sync, or auto updater.
 - Anti-slop remains nonzero at 25 findings. Its I/O guard findings need a case-by-case review; they must not be removed by weakening validation.
 - The Python backend version and Tauri package version are intentionally separate. The app identifier remains the earlier development identifier to preserve local Tauri settings; this should be reviewed before public branding.
