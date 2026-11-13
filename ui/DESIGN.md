@@ -1,5 +1,9 @@
 # MCP Code Liquid UI 2.0 — desktop design notes
 
+## Alpha shell direction (Stage 2, pending visual approval)
+
+The application chrome now uses a 58 px tool rail, a 240–380 px resizable workspace pane, a restrained project tab in the custom titlebar, and a compact content toolbar. The rail is for destinations; the adjacent pane is for actual projects and local connection controls. `--shell-rail`, `--shell-panel`, `--shell-chrome`, `--shell-hover`, `--shell-selected`, and `--shell-hairline` define the shared dark/light materials in `src/index.css`. Focus rings remain visible, selection uses a shared Motion layout element, and reduced motion applies to the shell. Stage 3 will decide how screen content uses this foundation after review.
+
 The Raycast screenshot remains a reference for spacing and precise interaction. The current direction adds macOS-inspired simplicity while retaining MCP Code's own identity. This is the Stage A/B checkpoint; detailed screen redesign follows visual review.
 
 ## Foundation

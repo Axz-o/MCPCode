@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
 import {
   Activity, ArrowRight, Bell, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Code2, File, FileCode2, Folder, FolderPlus, GitBranch, HardDrive,
-  House, type LayoutDashboard, ListChecks, LoaderCircle, LockKeyhole, PanelLeftClose, Play, Plus,
+  House, type LayoutDashboard, ListChecks, LoaderCircle, LockKeyhole, Play, Plus,
   RefreshCw, Search, Settings2, ShieldCheck, Square, TerminalSquare, Trash2, X,
 } from 'lucide-react'
 import { addedProjectId, call, type BackendParams, type Project, type Snapshot, type TunnelConfig, type TunnelStatus } from './api'
@@ -22,6 +22,7 @@ import { loadProjectAppearances, saveProjectAppearances, type ProjectAppearances
 import { ProjectGlyph } from './ProjectGlyph'
 import { ProjectAppearanceEditor, ProjectAppearanceMenu } from './ProjectAppearanceControls'
 import { ProjectSelect } from './ProjectSelect'
+import { SidebarProjectList } from './SidebarProjectList'
 import { Titlebar } from './Titlebar'
 import { DropdownMenu } from './vendor/arc/dropdown-menu'
 import { gentle, pageMotion, spring } from './motion'
@@ -119,7 +120,10 @@ function App() {
   const [systemDark, setSystemDark] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches)
   const [port, setPort] = useState(Number(localStorage.getItem('liquid.port') ?? '8765'))
   const [onboardDismissed, setOnboardDismissed] = useState(localStorage.getItem('liquid.onboardDismissed') === '1')
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(localStorage.getItem('mcp-code.sidebarCollapsed') === '1')
+  const [sidebarWidth, setSidebarWidth] = useState(() => Math.min(380, Math.max(240, Number(localStorage.getItem('mcp-code.sidebarWidth')) || 284)))
+  const [sidebarResizing, setSidebarResizing] = useState(false)
+  const resizingSidebar = useRef(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [confirmAction, setConfirmAction] = useState<{ title: string; body: string; action: () => void } | null>(null)
 
@@ -162,6 +166,18 @@ function App() {
     setInterfaceMode(next)
     localStorage.setItem('mcp-code.interfaceMode', next)
     if (next === 'simple' && !simpleNav.some(item => item.id === page)) setPage('dashboard')
+  }
+
+  function toggleSidebar() {
+    const next = !collapsed
+    setCollapsed(next)
+    localStorage.setItem('mcp-code.sidebarCollapsed', next ? '1' : '0')
+  }
+
+  function resizeSidebar(width: number) {
+    const next = Math.min(380, Math.max(240, width))
+    setSidebarWidth(next)
+    localStorage.setItem('mcp-code.sidebarWidth', String(next))
   }
 
   const toast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
@@ -373,12 +389,28 @@ function App() {
   })()
 
   return <MotionConfig reducedMotion={motionOff ? 'always' : 'user'}><div className="window-frame" data-theme={theme} data-style={appearance.style} data-mode={interfaceMode} data-motion={motionOff ? 'off' : 'on'} data-motion-intensity={appearance.motionIntensity}>
-    <Titlebar onError={windowError} />
-    <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
-    <aside className="sidebar"><div className="sidebar-top"><div className="brand-mark"><img src="/interface-logo.png" alt="" /></div><div className="brand-copy"><strong>MCP Code</strong><span>{interfaceMode === 'simple' ? 'Local workspace' : 'Advanced mode'}</span></div><button type="button" className="collapse-button" aria-label="Collapse sidebar" onClick={() => setCollapsed(!collapsed)}><PanelLeftClose size={17} /></button></div>
-      <button type="button" className="sidebar-search" onClick={() => setPaletteOpen(true)} aria-label="Open command palette"><Search size={15} /><span>Search commands</span><kbd>{shortcutModifier} K</kbd></button>
-      <div className="sidebar-nav-scroll"><div className="sidebar-divider" /><div className="nav-caption">Navigation</div><LiquidNavigation items={nav} active={interfaceMode === 'simple' && (page === 'changes' || page === 'tasks') ? 'activity' : page} onSelect={setPage} badges={{ activity: pendingCount, changes: pendingChanges.length, tasks: pendingTasks.length }} fluid={appearance.style === 'liquid' && appearance.motionIntensity === 'fluid'} reducedMotion={motionOff} /></div>
-      <div className="sidebar-bottom"><ModeSwitch value={interfaceMode} onChange={changeMode} reducedMotion={motionOff} /><ConnectionDock server={server ?? null} tunnel={tunnel} busy={busy !== null} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} onTunnelToggle={() => void tunnelAction(tunnel?.state === 'process_running' ? 'tunnel_stop' : 'tunnel_start')} onConnections={() => setPage('connections')} /><div className="sidebar-version"><span>v0.2.0-dev</span></div></div></aside>
+    <Titlebar projectName={project?.name ?? 'Workspace'} collapsed={collapsed} onToggleSidebar={toggleSidebar} onError={windowError} />
+    <div className={`app-shell alpha-shell ${collapsed ? 'sidebar-collapsed' : ''} ${sidebarResizing ? 'sidebar-resizing' : ''}`} style={!collapsed ? { gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` } : undefined}>
+    <aside className="sidebar" aria-label="Workspace navigation">
+      <div className="sidebar-rail">
+        <button type="button" className="rail-brand" aria-label="MCP Code Home" title="Home" onClick={() => setPage('dashboard')}><img src="/interface-logo.png" alt="" /></button>
+        <button type="button" className="rail-search" aria-label="Open command palette" title={`Search commands (${shortcutModifier} K)`} onClick={() => setPaletteOpen(true)}><Search size={17} /></button>
+        <div className="rail-nav-scroll"><LiquidNavigation items={nav} active={interfaceMode === 'simple' && (page === 'changes' || page === 'tasks') ? 'activity' : page} onSelect={setPage} badges={{ activity: pendingCount, changes: pendingChanges.length, tasks: pendingTasks.length }} fluid={appearance.style === 'liquid' && appearance.motionIntensity === 'fluid'} reducedMotion={motionOff} /></div>
+        {collapsed && <div className="rail-bottom"><ModeSwitch value={interfaceMode} onChange={changeMode} reducedMotion={motionOff} presentation="compact" /><button type="button" className="rail-connection" aria-label={`Connections: MCP ${server?.state === 'running' ? 'running' : 'stopped'}, tunnel ${tunnel?.state === 'process_running' ? 'running' : 'stopped'}`} title="Connections" onClick={() => setPage('connections')}><span className={`dock-live-dot ${server?.state === 'running' ? 'live' : ''}`} /><Activity size={18} /></button></div>}
+      </div>
+      <div className="sidebar-panel" aria-hidden={collapsed} inert={collapsed}>
+        <div className="workspace-heading"><strong>Workspace</strong><span>{snapshot?.projects.length ?? 0} projects</span></div>
+        <button type="button" className="workspace-search" onClick={() => setPaletteOpen(true)}><Search size={15} /><span>Search commands</span><kbd>{shortcutModifier} K</kbd></button>
+        <div className="workspace-panel-scroll"><SidebarProjectList projects={snapshot?.projects ?? []} activeProjectId={projectId} appearances={projectAppearances} defaults={appearance} theme={theme} onSelect={item => { selectProject(item.id); setPage('projects'); void act('active-project', 'set_active', { project_id: item.id }) }} onAdd={() => void addProject()} /></div>
+        <div className="workspace-panel-bottom"><ModeSwitch value={interfaceMode} onChange={changeMode} reducedMotion={motionOff} presentation="expanded" />{!collapsed && <ConnectionDock server={server ?? null} tunnel={tunnel} busy={busy !== null} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} onTunnelToggle={() => void tunnelAction(tunnel?.state === 'process_running' ? 'tunnel_stop' : 'tunnel_start')} onConnections={() => setPage('connections')} />}<div className="sidebar-version"><span>v0.2.0-dev</span></div></div>
+      </div>
+      {!collapsed && <div className="sidebar-resize-handle" role="separator" aria-label="Resize workspace sidebar" aria-orientation="vertical" aria-valuemin={240} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0}
+        onPointerDown={event => { if (event.button !== 0) return; resizingSidebar.current = true; setSidebarResizing(true); event.currentTarget.setPointerCapture(event.pointerId) }}
+        onPointerMove={event => { if (resizingSidebar.current) resizeSidebar(event.clientX) }}
+        onPointerUp={event => { resizingSidebar.current = false; setSidebarResizing(false); event.currentTarget.releasePointerCapture(event.pointerId) }}
+        onLostPointerCapture={() => { resizingSidebar.current = false; setSidebarResizing(false) }}
+        onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); resizeSidebar(sidebarWidth + (event.key === 'ArrowRight' ? 16 : -16)) } else if (event.key === 'Home') { event.preventDefault(); resizeSidebar(240) } else if (event.key === 'End') { event.preventDefault(); resizeSidebar(380) } }} />}
+    </aside>
     <main className="main"><header className="topbar"><div className="topbar-title"><DropdownMenu label={project?.name ?? 'Workspace'} icon={<Folder size={14} />} items={[...(snapshot?.projects ?? []).map(item => ({ label: item.name, icon: <Folder size={15} />, onSelect: () => { selectProject(item.id); setPage('projects'); void act('active-project', 'set_active', { project_id: item.id }) } })), { label: 'Add project', icon: <FolderPlus size={15} />, separatorBefore: true, onSelect: () => void addProject() }, { label: 'All projects', icon: <HardDrive size={15} />, onSelect: () => setPage('projects') }]} /><ChevronRight size={15} /><strong>{pageTitle}</strong></div><div className="topbar-tools"><button type="button" className="topbar-command" onClick={() => setPaletteOpen(true)}><Search size={14} /> Quick search <kbd>{shortcutModifier}</kbd><kbd>K</kbd></button><button type="button" aria-label="Pending approvals" title="Pending approvals" onClick={() => setPage('changes')} className="icon-button"><Bell size={17} />{pendingCount > 0 && <i />}</button><span className="topbar-avatar">MC</span></div></header>
       <div className="content-scroll"><div className="content-width">{error && <div className="backend-error"><span>{error}</span><Button variant="ghost" onClick={() => void refresh()}>Retry</Button></div>}{loading && !snapshot ? <div className="loading-page"><LoaderCircle className="spin" size={26} /> Starting local backend…</div> : <AnimatePresence initial={false} mode="popLayout"><motion.div key={page} className="page" {...pageMotion}>{content}</motion.div></AnimatePresence>}</div></div>
     </main>
