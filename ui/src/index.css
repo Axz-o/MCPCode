@@ -782,7 +782,7 @@ html[data-density="compact"] .appearance-row { min-height: 62px; }
 .home-liquid-connection button { display: flex; align-items: center; gap: 5px; padding: 7px 9px; border: 1px solid var(--border); border-radius: 7px; background: var(--elevated); color: var(--text); white-space: nowrap; font-size: 11px; }
 .home-v2-rail { display: flex; flex-direction: column; min-height: 330px; padding: 5px 0 0 25px; border-left: 1px solid var(--border); }
 .home-bot-avatar { display: grid; place-items: center; width: 96px; height: 96px; margin: -10px 0 14px; }
-.home-bot-avatar canvas { filter: brightness(1.45); }
+.home-bot-avatar canvas { filter: none; }
 .home-v2-rail h2 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.03em; }
 .home-v2-rail p { margin: 8px 0 17px; color: var(--secondary); font-size: 12px; line-height: 1.55; }
 .home-rail-divider { height: 1px; background: var(--border); }
@@ -924,23 +924,22 @@ html[data-style] .window-frame .confirm-dialog { background: var(--surface); bor
 html[data-style] .window-frame .dialog-icon { background: var(--elevated); color: var(--ui-accent); }
 html[data-style] .window-frame .confirm-dialog p { font-size: 12.5px; white-space: pre-line; }
 html[data-style] .window-frame .notice { background: var(--elevated); color: var(--secondary); border-color: var(--border); font-size: 11.5px; }
-html[data-theme="light"] .home-bot-avatar canvas { filter: brightness(1.05) drop-shadow(0 3px 6px #1c253344); }
-.mico-avatar { position: relative; display: block; flex: 0 0 auto; padding: 0; border: 0; border-radius: 20px; background: transparent; cursor: pointer; overflow: visible; }
+.mico-avatar { cursor: pointer; }
 .mico-avatar:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: 4px; }
-.mico-jump, .mico-breath { position: relative; display: block; width: 100%; height: 100%; }
-.mico-face { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
-.mico-face path { fill: none; stroke: #15171b; stroke-width: 5.6; stroke-linecap: round; stroke-linejoin: round; }
-.mico-face ellipse { fill: #15171b; }
-.mico-sleeping .mico-face path { stroke-width: 4.3; }
 .home-native-mico { margin: -10px 6px 0 0; }
 .home-bot-avatar { overflow: visible; }
-.home-bot-avatar canvas { filter: none; }
-html[data-theme="light"] .home-bot-avatar canvas { filter: drop-shadow(0 3px 5px #1c253322); }
 .appearance-mico-preview { display: flex; align-items: center; gap: 16px; padding-right: 3px; }
-.appearance-mico-preview .mico-avatar { margin: -4px 0; }
 .mico-preview-states { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--elevated); }
 .mico-preview-states button { min-height: 27px; padding: 0 7px; border: 0; border-radius: 5px; background: transparent; color: var(--secondary); font-size: 10.5px; }
 .mico-preview-states button[aria-pressed="true"] { background: var(--surface); color: var(--text); box-shadow: 0 1px 4px #0002; }
+.mico-playground { margin: 0 0 21px; padding: 19px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); box-shadow: var(--shadow-resting); }
+.mico-playground-heading h2 { margin: 0; color: var(--text); font-size: 15px; font-weight: 650; }
+.mico-playground-heading p, .mico-playground-note { margin: 5px 0 0; color: var(--secondary); font-size: 11.5px; line-height: 1.45; }
+.mico-playground-stage { display: grid; place-items: center; min-height: 260px; overflow: visible; }
+.mico-playground-states { display: flex; justify-content: center; gap: 5px; }
+.mico-playground-states button { min-width: 88px; min-height: 32px; border: 1px solid var(--border); border-radius: 7px; background: var(--elevated); color: var(--secondary); font-size: 12px; }
+.mico-playground-states button[aria-pressed="true"] { background: var(--surface-muted); color: var(--text); border-color: var(--ui-accent); }
+.mico-playground-note { text-align: center; }
 .nav-slot { position: relative; overflow: hidden; flex: 0 0 auto; }
 .nav-slot .nav-item { min-height: 41px; }
 .mode-switch button { position: relative; isolation: isolate; }
