@@ -5,14 +5,19 @@ import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import {
   Activity, ArrowRight, Bell, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Code2, File, FileCode2, Folder, FolderPlus, GitBranch, HardDrive,
-  LayoutDashboard, ListChecks, LoaderCircle, LockKeyhole, PanelLeftClose, Play, Plus,
+  House, LayoutDashboard, ListChecks, LoaderCircle, LockKeyhole, PanelLeftClose, Play, Plus,
   RefreshCw, Search, Settings2, ShieldCheck, Square, TerminalSquare, Trash2, X,
 } from 'lucide-react'
 import { call, type Project, type Snapshot, type TunnelConfig, type TunnelStatus } from './api'
 import { CommandPalette, type PaletteAction } from './CommandPalette'
 import { ConnectionDock } from './ConnectionDock'
+import { AppearanceSettingsView } from './AppearanceSettingsView'
+import { HomeView } from './HomeView'
 import { LiquidNavigation } from './LiquidNavigation'
-import { SimpleHome } from './SimpleHome'
+import { loadAppearance, saveAppearance, type AppearanceSettings } from './appearance'
+import { loadProjectAppearances, saveProjectAppearances, type ProjectAppearances, type ProjectAppearanceOverride } from './projectAppearance'
+import { ProjectGlyph } from './ProjectGlyph'
+import { ProjectAppearanceEditor, ProjectAppearanceMenu } from './ProjectAppearanceControls'
 import { Titlebar } from './Titlebar'
 import { DropdownMenu } from './vendor/arc/dropdown-menu'
 import { gentle, pageMotion, spring } from './motion'
@@ -20,7 +25,6 @@ import './index.css'
 
 type Page = 'dashboard' | 'projects' | 'explorer' | 'changes' | 'tasks' | 'connections' | 'activity' | 'settings'
 type InterfaceMode = 'simple' | 'advanced'
-type ThemePreference = 'system' | 'light' | 'dark'
 type Toast = { id: number; message: string; kind: 'success' | 'error' }
 type FileItem = { name: string; type: 'directory' | 'file'; size: number | null }
 type FileList = { path: string; total: number; offset: number; items: FileItem[] }
@@ -30,7 +34,7 @@ const isMac = /Mac/.test(navigator.platform)
 const shortcutModifier = isMac ? '⌘' : 'Ctrl'
 
 const advancedNav: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'dashboard', label: 'Home', icon: House },
   { id: 'projects', label: 'Projects', icon: HardDrive },
   { id: 'explorer', label: 'Explorer', icon: Folder },
   { id: 'changes', label: 'Changes', icon: GitBranch },
@@ -40,7 +44,7 @@ const advancedNav: { id: Page; label: string; icon: typeof LayoutDashboard }[] =
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
 const simpleNav: typeof advancedNav = [
-  { id: 'dashboard', label: 'Home', icon: LayoutDashboard },
+  { id: 'dashboard', label: 'Home', icon: House },
   { id: 'projects', label: 'Projects', icon: HardDrive },
   { id: 'activity', label: 'Activity', icon: Activity },
   { id: 'settings', label: 'Settings', icon: Settings2 },
@@ -105,12 +109,9 @@ function App() {
   const [tunnel, setTunnel] = useState<TunnelStatus | null>(null)
   const [tunnelDraft, setTunnelDraft] = useState<TunnelConfig | null>(null)
   const [diagnostics, setDiagnostics] = useState('')
-  const [motionOff, setMotionOff] = useState(localStorage.getItem('liquid.motionOff') === '1')
+  const [appearance, setAppearance] = useState<AppearanceSettings>(loadAppearance)
+  const [projectAppearances, setProjectAppearances] = useState<ProjectAppearances>(loadProjectAppearances)
   const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>(localStorage.getItem('mcp-code.interfaceMode') === 'advanced' ? 'advanced' : 'simple')
-  const [themePreference, setThemePreference] = useState<ThemePreference>(() => {
-    const saved = localStorage.getItem('mcp-code.theme')
-    return saved === 'light' || saved === 'dark' ? saved : 'system'
-  })
   const [systemDark, setSystemDark] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches)
   const [port, setPort] = useState(Number(localStorage.getItem('liquid.port') ?? '8765'))
   const [onboardDismissed, setOnboardDismissed] = useState(localStorage.getItem('liquid.onboardDismissed') === '1')
@@ -119,7 +120,8 @@ function App() {
   const [confirmAction, setConfirmAction] = useState<{ title: string; body: string; action: () => void } | null>(null)
 
   const nav = interfaceMode === 'simple' ? simpleNav : advancedNav
-  const theme = themePreference === 'system' ? (systemDark ? 'dark' : 'light') : themePreference
+  const theme = appearance.theme === 'system' ? (systemDark ? 'dark' : 'light') : appearance.theme
+  const motionOff = appearance.reducedMotion
 
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)')
@@ -130,18 +132,31 @@ function App() {
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
+    document.documentElement.dataset.style = appearance.style
+    document.documentElement.dataset.accent = appearance.accent
+    document.documentElement.dataset.density = appearance.density
+    document.documentElement.dataset.typeSize = appearance.typeSize
+    document.documentElement.dataset.platform = isMac ? 'mac' : 'windows'
     document.documentElement.style.colorScheme = theme
-  }, [theme])
+  }, [theme, appearance.style, appearance.accent, appearance.density, appearance.typeSize])
+
+  useEffect(() => { saveAppearance(appearance) }, [appearance])
+  useEffect(() => { saveProjectAppearances(projectAppearances) }, [projectAppearances])
+
+  function updateAppearance(patch: Partial<AppearanceSettings>) { setAppearance(current => ({ ...current, ...patch })) }
+
+  function updateProjectAppearance(item: Project, patch: Partial<ProjectAppearanceOverride>) {
+    setProjectAppearances(current => ({ ...current, [item.id]: { ...(current[item.id]?.root === item.root ? current[item.id] : {}), ...patch, root: item.root } }))
+  }
+
+  function resetProjectAppearance(item: Project) {
+    setProjectAppearances(current => { const next = { ...current }; delete next[item.id]; return next })
+  }
 
   function changeMode(next: InterfaceMode) {
     setInterfaceMode(next)
     localStorage.setItem('mcp-code.interfaceMode', next)
     if (next === 'simple' && !simpleNav.some(item => item.id === page)) setPage('dashboard')
-  }
-
-  function changeTheme(next: ThemePreference) {
-    setThemePreference(next)
-    localStorage.setItem('mcp-code.theme', next)
   }
 
   const toast = useCallback((message: string, kind: 'success' | 'error' = 'success') => {
@@ -181,7 +196,6 @@ function App() {
   const project = snapshot?.projects.find(item => item.id === projectId) ?? null
   const pendingChanges = snapshot?.changes.filter(item => item.status === 'pending') ?? []
   const pendingTasks = snapshot?.tasks.filter(item => item.status === 'pending') ?? []
-  const runningTasks = snapshot?.tasks.filter(item => item.status === 'running') ?? []
   const currentTask = snapshot?.tasks.find(item => item.id === selectedTask)
   const currentChange = snapshot?.changes.find(item => item.id === selectedChange)
 
@@ -204,7 +218,6 @@ function App() {
   }, [selectedChange, page, toast])
   useEffect(() => { if (page === 'changes' && !selectedChange && snapshot?.changes.length) setSelectedChange(snapshot.changes[0].id) }, [page, selectedChange, snapshot?.changes])
   useEffect(() => { if (page === 'tasks' && !selectedTask && snapshot?.tasks.length) setSelectedTask(snapshot.tasks[0].id) }, [page, selectedTask, snapshot?.tasks])
-  useEffect(() => { localStorage.setItem('liquid.motionOff', motionOff ? '1' : '0') }, [motionOff])
   useEffect(() => { localStorage.setItem('liquid.port', String(port)) }, [port])
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -284,7 +297,6 @@ function App() {
   const pageTitle = (nav.find(item => item.id === page) ?? advancedNav.find(item => item.id === page))?.label ?? 'Home'
   const onboarding = snapshot && !snapshot.projects.length && !onboardDismissed
   const pendingCount = pendingChanges.length + pendingTasks.length
-  const dashboardEvents = snapshot?.events.slice(0, 5) ?? []
   const paletteActions: PaletteAction[] = [
     ...nav.map(item => ({ id: `page-${item.id}`, label: item.label, group: 'Navigate' as const, icon: item.icon, keys: item.id === 'dashboard' ? [shortcutModifier.toUpperCase(), '1'] : item.id === 'projects' ? [shortcutModifier.toUpperCase(), '2'] : undefined, run: () => setPage(item.id) })),
     ...(snapshot?.projects ?? []).map(item => ({ id: `project-${item.id}`, label: item.name, detail: shortPath(item.root), group: 'Projects' as const, icon: Folder, keywords: [item.root], run: () => { selectProject(item.id); setPage('projects') } })),
@@ -298,22 +310,14 @@ function App() {
 
   const content = (() => {
     if (!snapshot) return <div className="loading-page"><LoaderCircle className="spin" size={26} /> Connecting to local backend…</div>
-    if (interfaceMode === 'simple' && page === 'dashboard') return <SimpleHome projects={snapshot.projects} events={snapshot.events} tasks={snapshot.tasks} server={snapshot.server} tunnel={tunnel} pendingChanges={pendingChanges.length} pendingTasks={pendingTasks.length} busy={busy !== null} motionOff={motionOff} onAddProject={() => void addProject()} onProject={id => { selectProject(id); setPage('projects') }} onProjects={() => setPage('projects')} onChanges={() => setPage('changes')} onTasks={() => setPage('tasks')} onActivity={() => setPage('activity')} onConnections={() => setPage('connections')} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} />
-    if (interfaceMode === 'simple' && page === 'settings') return <div className="simple-settings"><div className="simple-home-intro"><div><span className="simple-overline">PREFERENCES</span><h1>Settings</h1><p>Make MCP Code comfortable for you.</p></div></div><section className="simple-home-section"><div className="simple-section-heading"><div><span className="simple-overline">DISPLAY</span><h2>Appearance</h2></div></div><div className="simple-setting-row"><div><strong>Interface mode</strong><p>Simple keeps the essentials close. Advanced shows every tool.</p></div><div className="setting-choice" role="group" aria-label="Interface mode"><button type="button" aria-pressed={true} onClick={() => changeMode('simple')}>Simple</button><button type="button" aria-pressed={false} onClick={() => changeMode('advanced')}>Advanced</button></div></div><div className="simple-setting-row"><div><strong>Appearance</strong><p>Use your Windows preference or choose a theme.</p></div><div className="setting-choice" role="group" aria-label="Theme"><button type="button" aria-pressed={themePreference === 'system'} onClick={() => changeTheme('system')}>System</button><button type="button" aria-pressed={themePreference === 'light'} onClick={() => changeTheme('light')}>Light</button><button type="button" aria-pressed={themePreference === 'dark'} onClick={() => changeTheme('dark')}>Dark</button></div></div><div className="simple-setting-row"><div><strong>Reduce animation</strong><p>Use calmer transitions throughout the app.</p></div><button className={`switch ${motionOff ? 'on' : ''}`} role="switch" aria-checked={motionOff} aria-label="Reduce animation" onClick={() => setMotionOff(!motionOff)}><span /></button></div></section><section className="simple-home-section simple-about"><img src="/interface-logo.png" alt="" /><div><strong>MCP Code</strong><p>Version 0.2.0 preview</p></div></section></div>
-    if (page === 'dashboard') return <>
-      <div className="utility-heading"><div><span className="eyebrow">MCP CODE / LOCAL WORKSPACE</span><h1>Overview</h1><p>{snapshot.projects.length} projects <span>·</span> {pendingCount} awaiting approval <span>·</span> {runningTasks.length} running tasks</p></div><Button icon={FolderPlus} onClick={() => void addProject()}>Add project</Button></div>
-      <div className="utility-grid"><Panel className="utility-projects"><div className="utility-panel-head"><span>PROJECTS <i>{snapshot.projects.length}</i></span><button onClick={() => setPage('projects')}>Manage <ArrowRight size={14} /></button></div>
-        {snapshot.projects.length ? <>{snapshot.projects.slice(0, 6).map(item => <button className="utility-project-row" key={item.id} onClick={() => { selectProject(item.id); setPage('projects') }}><span className="utility-folder"><Folder size={17} /></span><span><strong>{item.name}</strong><small>{shortPath(item.root)}</small></span><span className="utility-row-state">{item.active ? 'ACTIVE' : 'ADDED'}</span><ChevronRight size={15} /></button>)}{project && <div className="utility-project-footer"><span><span className="status-dot is-on" /> Selected <strong>{project.name}</strong></span><button onClick={() => { setPage('explorer'); setFilePath('.') }}>Open files <ArrowRight size={14} /></button></div>}</>
-          : <Empty icon={FolderPlus} title="No projects" text="Add a trusted local folder to begin." action={<Button onClick={() => void addProject()}>Add project</Button>} />}</Panel>
-        <div className="utility-stack"><Panel className="utility-status"><div className="utility-panel-head"><span>CONNECTIONS</span><button onClick={() => setPage('connections')}>Details <ArrowRight size={14} /></button></div><div className="utility-status-row"><span><span className={`status-dot ${server?.state === 'running' ? 'is-on' : ''}`} />Local MCP</span><strong>{statusText(server?.state ?? 'stopped')}</strong></div><div className="utility-status-row"><span><span className={`status-dot ${tunnel?.state === 'process_running' ? 'is-on' : ''}`} />Secure Tunnel</span><strong>{statusText(tunnel?.state ?? 'stopped')}</strong></div><div className="utility-status-actions"><Button variant="ghost" icon={server?.state === 'running' ? Square : Play} disabled={busy !== null} onClick={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })}>{server?.state === 'running' ? 'Stop MCP' : 'Start MCP'}</Button></div></Panel>
-          <Panel className="utility-review"><div className="utility-panel-head"><span>REVIEW QUEUE</span><span className="queue-total">{pendingCount}</span></div><button onClick={() => setPage('changes')}><GitBranch size={17} /><span>Proposed changes</span><strong>{pendingChanges.length}</strong><ChevronRight size={15} /></button><button onClick={() => setPage('tasks')}><TerminalSquare size={17} /><span>Tasks awaiting approval</span><strong>{pendingTasks.length}</strong><ChevronRight size={15} /></button></Panel></div></div>
-      <Panel className="utility-activity"><div className="utility-panel-head"><span>RECENT ACTIVITY</span><button onClick={() => setPage('activity')}>View all <ArrowRight size={14} /></button></div>{dashboardEvents.length ? dashboardEvents.map(event => <div className="utility-event" key={event.id}><span className="event-mark"><Activity size={14} /></span><span><strong>{statusText(event.kind)}</strong><small>{projectName(snapshot.projects, event.project_id)} · {event.detail}</small></span><time>{dateText(event.created_at)}</time></div>) : <Empty icon={Activity} title="No activity" text="Workspace events will appear here." />}</Panel>
-    </>
+    if (page === 'dashboard') return <HomeView projects={snapshot.projects} events={snapshot.events} tasks={snapshot.tasks} server={snapshot.server} tunnel={tunnel} pendingChanges={pendingChanges.length} pendingTasks={pendingTasks.length} busy={busy !== null} appearance={appearance} projectAppearances={projectAppearances} theme={theme} onProjectAppearance={updateProjectAppearance} onResetProjectAppearance={resetProjectAppearance} onAddProject={() => void addProject()} onProject={id => { selectProject(id); setPage('projects') }} onChanges={() => setPage('changes')} onTasks={() => setPage('tasks')} onActivity={() => setPage('activity')} onConnections={() => setPage('connections')} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} />
+    if (interfaceMode === 'simple' && page === 'settings') return <AppearanceSettingsView value={appearance} mode={interfaceMode} onChange={updateAppearance} onModeChange={changeMode} />
     if (page === 'projects') return <><SectionHead eyebrow="YOUR WORKSPACES" title="Projects" action={<Button variant="primary" icon={FolderPlus} onClick={() => void addProject()} disabled={busy !== null}>Add project</Button>} />
-      {snapshot.projects.length ? <div className="project-layout"><div className="project-list">{snapshot.projects.map(item => <motion.button layout key={item.id} className={`project-card ${projectId === item.id ? 'selected' : ''}`} onClick={() => selectProject(item.id)} transition={spring}>
-        <span className="project-glyph"><Folder size={20} /></span><span className="project-card-copy"><strong>{item.name}</strong><small>{shortPath(item.root)}</small></span><span className="project-arrow"><ArrowRight size={16} /></span></motion.button>)}</div>
-        {project && <motion.div layout className="project-detail" transition={gentle}><Panel><div className="detail-title"><div className="detail-symbol"><Folder size={24} /></div><div><span className="eyebrow">PROJECT / {project.id}</span><h2>{project.name}</h2><p>{shortPath(project.root)}</p></div></div>
+      {snapshot.projects.length ? <div className="project-layout"><div className="project-list">{snapshot.projects.map(item => <motion.div layout key={item.id} className={`project-card project-card-with-menu ${projectId === item.id ? 'selected' : ''}`} transition={spring}>
+        <button type="button" className="project-card-main" onClick={() => selectProject(item.id)}><ProjectGlyph project={item} overrides={projectAppearances} defaults={appearance} theme={theme} /><span className="project-card-copy"><strong>{item.name}</strong><small>{shortPath(item.root)}</small></span><span className="project-arrow"><ArrowRight size={16} /></span></button><ProjectAppearanceMenu project={item} overrides={projectAppearances} defaults={appearance} onChange={updateProjectAppearance} onReset={resetProjectAppearance} /></motion.div>)}</div>
+        {project && <motion.div layout className="project-detail" transition={gentle}><Panel><div className="detail-title"><ProjectGlyph project={project} overrides={projectAppearances} defaults={appearance} theme={theme} size={24} /><div><span className="eyebrow">Project {project.id}</span><h2>{project.name}</h2><p>{shortPath(project.root)}</p></div></div>
           <div className="detail-actions"><Button icon={Folder} onClick={() => { setPage('explorer'); setFilePath('.') }}>Explore files</Button><Button icon={TerminalSquare} onClick={() => setPage('tasks')}>Open tasks</Button></div></Panel>
+          <Panel><ProjectAppearanceEditor project={project} overrides={projectAppearances} defaults={appearance} onChange={updateProjectAppearance} onReset={resetProjectAppearance} /></Panel>
           <Panel><SectionHead eyebrow="ACCESS CONTROL" title="Permissions" />
             {(['can_read', 'can_edit', 'can_delete', 'can_build'] as const).map(key => <div className="permission-row" key={key}><div><strong>{key.replace('can_', '').replace(/^./, c => c.toUpperCase())}</strong><small>{key === 'can_read' ? 'Read project files' : key === 'can_build' ? 'Request fixed build and test tasks' : `${key.replace('can_', '')} files after local approval`}</small></div><button role="switch" aria-checked={!!project[key]} aria-label={`${key.replace('can_', '')} access`} className={`switch ${project[key] ? 'on' : ''}`} onClick={() => togglePermission(key)} disabled={busy !== null}><span /></button></div>)}
           </Panel><Panel><SectionHead eyebrow="AVAILABLE COMMANDS" title="Project tasks" />{availableTasks.length ? availableTasks.map(item => <div className="task-catalog-row" key={item.key}><Code2 size={16} /><span>{item.key}</span><code>{item.command.join(' ')}</code></div>) : <p className="subtle">No supported task manifests found.</p>}
@@ -344,18 +348,18 @@ function App() {
       <Panel className="diagnostic-panel"><SectionHead eyebrow="SECURITY BOUNDARY" title="Connection checks" /><div className="diagnostic-row"><CheckCircle2 size={18} /><span>Desktop controls use a private process channel</span></div><div className="diagnostic-row"><CheckCircle2 size={18} /><span>OAuth discovery routes return 404</span></div><div className="diagnostic-row"><CheckCircle2 size={18} /><span>The MCP endpoint requires Bearer authentication</span></div></Panel></>
     if (page === 'activity') return <><SectionHead eyebrow="AUDIT TRAIL" title="Activity" action={<span className="count-label">Latest {snapshot.events.length} events</span>} />
       <Panel>{snapshot.events.length ? snapshot.events.map(event => <div className="activity-row" key={event.id}><div className="event-mark"><Activity size={15} /></div><div><strong>{statusText(event.kind)}</strong><p>{event.detail}</p><small>{projectName(snapshot.projects, event.project_id)}</small></div><time>{dateText(event.created_at)}</time></div>) : <Empty icon={Activity} title="No activity yet" text="Local project and review events will show up here." />}</Panel></>
-    return <><SectionHead eyebrow="PREFERENCES" title="Settings" /><div className="settings-grid"><Panel><SectionHead eyebrow="APPEARANCE" title="Appearance" /><div className="setting-row"><div><strong>Interface mode</strong><small>Choose a simpler view or the full workspace.</small></div><div className="setting-choice" role="group" aria-label="Interface mode"><button type="button" aria-pressed={interfaceMode === 'simple'} onClick={() => changeMode('simple')}>Simple</button><button type="button" aria-pressed={interfaceMode === 'advanced'} onClick={() => changeMode('advanced')}>Advanced</button></div></div><div className="setting-row"><div><strong>Theme</strong><small>Match Windows or choose an appearance.</small></div><div className="setting-choice" role="group" aria-label="Theme"><button type="button" aria-pressed={themePreference === 'system'} onClick={() => changeTheme('system')}>System</button><button type="button" aria-pressed={themePreference === 'light'} onClick={() => changeTheme('light')}>Light</button><button type="button" aria-pressed={themePreference === 'dark'} onClick={() => changeTheme('dark')}>Dark</button></div></div><div className="setting-row"><div><strong>Reduce animation</strong><small>Keep transitions calm or disable them entirely.</small></div><button className={`switch ${motionOff ? 'on' : ''}`} role="switch" aria-checked={motionOff} aria-label="Reduce animation" onClick={() => setMotionOff(!motionOff)}><span /></button></div></Panel>
+    return <><AppearanceSettingsView value={appearance} mode={interfaceMode} onChange={updateAppearance} onModeChange={changeMode} /><div className="settings-grid">
       <Panel><SectionHead eyebrow="LOCAL SERVER" title="MCP configuration" /><div className="setting-row"><div><strong>Listening port</strong><small>Loopback only. Takes effect when starting the server.</small></div><input className="port-input" type="number" min="1024" max="65535" aria-label="MCP server port" value={port} onChange={event => setPort(Number(event.target.value))} /></div><div className="setting-row"><div><strong>Authentication</strong><small>Existing local Bearer token remains required.</small></div><LockKeyhole size={18} className="muted-icon" /></div></Panel>
       <Panel><SectionHead eyebrow="TUNNEL" title="Official client" /><div className="setting-row"><div><strong>Executable</strong><small>{tunnelDraft?.executable || 'Find tunnel-client.exe on PATH'}</small></div><Button variant="ghost" onClick={() => void chooseTunnelExecutable()}>Choose</Button></div><div className="setting-row"><div><strong>Profile</strong><small>Used with tunnel-client run --profile</small></div><input className="settings-input" aria-label="Tunnel profile" value={tunnelDraft?.profile ?? ''} onChange={event => setTunnelDraft(current => current ? { ...current, profile: event.target.value } : current)} /></div><div className="setting-row"><div><strong>Start local MCP with app</strong><small>Off by default</small></div><button className={`switch ${tunnelDraft?.auto_start_mcp ? 'on' : ''}`} role="switch" aria-checked={!!tunnelDraft?.auto_start_mcp} onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, auto_start_mcp: !tunnelDraft.auto_start_mcp, mcp_port: port })}><span /></button></div><div className="setting-row"><div><strong>Start tunnel with app</strong><small>Requires credential in the app environment</small></div><button className={`switch ${tunnelDraft?.auto_start_tunnel ? 'on' : ''}`} role="switch" aria-checked={!!tunnelDraft?.auto_start_tunnel} onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, auto_start_tunnel: !tunnelDraft.auto_start_tunnel })}><span /></button></div><div className="setting-row"><div><strong>Reconnect on unexpected exit</strong><small>Retries only processes started by this app</small></div><button className={`switch ${tunnelDraft?.reconnect ? 'on' : ''}`} role="switch" aria-checked={!!tunnelDraft?.reconnect} onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, reconnect: !tunnelDraft.reconnect })}><span /></button></div><Button variant="primary" onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, mcp_port: port })} disabled={busy !== null || !tunnelDraft}>Save tunnel settings</Button></Panel>
       <Panel><SectionHead eyebrow="ABOUT" title="MCP Code Liquid" /><div className="setting-row"><div><strong>Backend version</strong><small>Existing Python MCP service</small></div><code>{snapshot.version}</code></div><div className="setting-row"><div><strong>Desktop preview</strong><small>React + Tauri 2</small></div><code>0.2.0-dev</code></div></Panel></div></>
   })()
 
-  return <MotionConfig reducedMotion={motionOff ? 'always' : 'user'}><div className="window-frame" data-theme={theme} data-mode={interfaceMode} data-motion={motionOff ? 'off' : 'on'}>
+  return <MotionConfig reducedMotion={motionOff ? 'always' : 'user'}><div className="window-frame" data-theme={theme} data-style={appearance.style} data-mode={interfaceMode} data-motion={motionOff ? 'off' : 'on'} data-motion-intensity={appearance.motionIntensity}>
     <Titlebar onError={windowError} />
     <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
-    <aside className="sidebar"><div className="sidebar-top"><div className="brand-mark"><img src="/interface-logo.png" alt="" /></div><div className="brand-copy"><strong>MCP Code</strong><span>{interfaceMode === 'simple' ? 'YOUR WORKSPACE' : 'ADVANCED WORKSPACE'}</span></div><button className="collapse-button" aria-label="Collapse sidebar" onClick={() => setCollapsed(!collapsed)}><PanelLeftClose size={17} /></button></div>
+    <aside className="sidebar"><div className="sidebar-top"><div className="brand-mark"><img src="/interface-logo.png" alt="" /></div><div className="brand-copy"><strong>MCP Code</strong><span>{interfaceMode === 'simple' ? 'Local workspace' : 'Advanced mode'}</span></div><button className="collapse-button" aria-label="Collapse sidebar" onClick={() => setCollapsed(!collapsed)}><PanelLeftClose size={17} /></button></div>
       <button className="sidebar-search" onClick={() => setPaletteOpen(true)} aria-label="Open command palette"><Search size={15} /><span>Search commands</span><kbd>{shortcutModifier} K</kbd></button>
-      <div className="sidebar-nav-scroll"><div className="sidebar-divider" /><div className="nav-caption">{interfaceMode === 'simple' ? 'MAIN' : 'WORKSPACE'}</div><LiquidNavigation items={nav} active={interfaceMode === 'simple' && (page === 'changes' || page === 'tasks') ? 'activity' : page} onSelect={setPage} badges={{ activity: pendingCount, changes: pendingChanges.length, tasks: pendingTasks.length }} /></div>
+      <div className="sidebar-nav-scroll"><div className="sidebar-divider" /><div className="nav-caption">Navigation</div><LiquidNavigation items={nav} active={interfaceMode === 'simple' && (page === 'changes' || page === 'tasks') ? 'activity' : page} onSelect={setPage} badges={{ activity: pendingCount, changes: pendingChanges.length, tasks: pendingTasks.length }} fluid={appearance.style === 'liquid' && appearance.motionIntensity === 'fluid'} /></div>
       <div className="sidebar-bottom"><div className="mode-switch" role="group" aria-label="Interface mode"><button type="button" aria-pressed={interfaceMode === 'simple'} onClick={() => changeMode('simple')}>Simple</button><button type="button" aria-pressed={interfaceMode === 'advanced'} onClick={() => changeMode('advanced')}>Advanced</button></div><ConnectionDock server={server ?? null} tunnel={tunnel} busy={busy !== null} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} onTunnelToggle={() => void tunnelAction(tunnel?.state === 'process_running' ? 'tunnel_stop' : 'tunnel_start')} onConnections={() => setPage('connections')} /><div className="sidebar-version"><span>v0.2.0-dev</span></div></div></aside>
     <main className="main"><header className="topbar"><div className="topbar-title"><DropdownMenu label={project?.name ?? 'Workspace'} icon={<Folder size={14} />} items={[...(snapshot?.projects ?? []).map(item => ({ label: item.name, icon: <Folder size={15} />, onSelect: () => { selectProject(item.id); setPage('projects'); void act('active-project', 'set_active', { project_id: item.id }) } })), { label: 'Add project', icon: <FolderPlus size={15} />, separatorBefore: true, onSelect: () => void addProject() }, { label: 'All projects', icon: <HardDrive size={15} />, onSelect: () => setPage('projects') }]} /><ChevronRight size={15} /><strong>{pageTitle}</strong></div><div className="topbar-tools"><button className="topbar-command" onClick={() => setPaletteOpen(true)}><Search size={14} /> Quick search <kbd>{shortcutModifier}</kbd><kbd>K</kbd></button><button aria-label="Pending approvals" title="Pending approvals" onClick={() => setPage('changes')} className="icon-button"><Bell size={17} />{pendingCount > 0 && <i />}</button><span className="topbar-avatar">MC</span></div></header>
       <div className="content-scroll"><div className="content-width">{error && <div className="backend-error"><span>{error}</span><Button variant="ghost" onClick={() => void refresh()}>Retry</Button></div>}{loading && !snapshot ? <div className="loading-page"><LoaderCircle className="spin" size={26} /> Starting local backend…</div> : <AnimatePresence mode="wait"><motion.div key={page} className="page" {...pageMotion}>{content}</motion.div></AnimatePresence>}</div></div>

@@ -35,6 +35,13 @@ impl BridgeProcess {
             }
             Command::new(sidecar)
         };
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // The packaged Python sidecar is a console executable. Keep its console hidden
+            // while retaining the same private stdin/stdout bridge and permissions.
+            command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
         let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped())
             .stderr(Stdio::null()).spawn().map_err(|e| format!("Backend startup failed: {e}"))?;
         let input = child.stdin.take().ok_or("Backend stdin unavailable")?;

@@ -12,6 +12,10 @@ The above copyright notice and this permission notice shall be included in all c
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
+## Inter Variable
+
+`@fontsource-variable/inter` 5.3.0 supplies the Windows interface typeface. Inter is licensed under SIL Open Font License 1.1. The full license and copyright notice are preserved in `ui/licenses/Inter-OFL-1.1.txt`. On macOS MCP Code uses the system font instead of bundling an Apple font.
+
 ## Bot Avatars
 
 `bot-avatars` 0.2.2 is used in the Simple Mode task status control. Source: https://github.com/Jakubantalik/Libraries.dev/tree/main/packages/bot-avatars. License: MIT.

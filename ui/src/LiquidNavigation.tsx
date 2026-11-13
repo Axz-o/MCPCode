@@ -14,9 +14,10 @@ interface Props<Page extends string> {
   active: Page
   onSelect: (page: Page) => void
   badges?: Partial<Record<Page, number>>
+  fluid?: boolean
 }
 
-export function LiquidNavigation<Page extends string>({ items, active, onSelect, badges = {} }: Props<Page>) {
+export function LiquidNavigation<Page extends string>({ items, active, onSelect, badges = {}, fluid = true }: Props<Page>) {
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next = index
     if (event.key === 'ArrowDown') next = (index + 1) % items.length
@@ -40,7 +41,7 @@ export function LiquidNavigation<Page extends string>({ items, active, onSelect,
         onKeyDown={event => onKeyDown(event, index)}
         title={item.label}
       >
-        {active === item.id && <motion.span layoutId="liquid-navigation-plate" className="nav-active-bg" transition={spring}><span className="nav-edge" /></motion.span>}
+        {active === item.id && <motion.span layoutId="liquid-navigation-plate" className="nav-active-bg" transition={fluid ? spring : { duration: .14 }}><span className="nav-edge" /></motion.span>}
         <Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>
         {!!badges[item.id] && <small>{badges[item.id]}</small>}
       </button>
