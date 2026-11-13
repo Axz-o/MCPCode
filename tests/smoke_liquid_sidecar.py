@@ -17,6 +17,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as data_dir:
         env = os.environ.copy()
         env["LOCALAPPDATA"] = data_dir
+        env["PYTHONIOENCODING"] = "cp1252"
         process = subprocess.Popen([str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, encoding="utf-8", env=env)
         try:
@@ -42,13 +43,16 @@ def main() -> int:
             assert httpx.get(f"http://127.0.0.1:{port}/.well-known/oauth-protected-resource/mcp").status_code == 404
             assert httpx.get(f"http://127.0.0.1:{port}/mcp").status_code == 401
             assert request(3, "stop_mcp")["state"] == "stopped"
+            project_dir = Path(data_dir) / "zażółć"
+            project_dir.mkdir()
+            assert request(4, "add_project", {"root": str(project_dir)})["name"] == project_dir.name
             process.stdin.close()
             assert process.wait(timeout=10) == 0
         finally:
             if process.poll() is None:
                 process.kill()
                 process.wait(timeout=5)
-    print("Packaged sidecar: IPC OK, OAuth discovery 404, unauthenticated MCP 401")
+    print("Packaged sidecar: UTF-8 IPC OK, OAuth discovery 404, unauthenticated MCP 401")
     return 0
 
 

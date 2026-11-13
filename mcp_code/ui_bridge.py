@@ -168,8 +168,9 @@ def main() -> int:
                 except Exception as exc:
                     response = {"id": request.get("id") if isinstance(request, dict) else None,
                                 "ok": False, "error": str(exc)[:500]}
-            sys.stdout.write(json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n")
-            sys.stdout.flush()
+            payload = (json.dumps(response, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+            sys.stdout.buffer.write(payload)
+            sys.stdout.buffer.flush()
     finally:
         bridge.close()
     return 0

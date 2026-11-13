@@ -64,3 +64,19 @@ def test_json_line_protocol_in_isolated_state_dir(tmp_path):
     results = [json.loads(line) for line in output.splitlines()]
     assert results[0]["ok"] and results[0]["result"]["projects"] == []
     assert results[1]["id"] == 2 and not results[1]["ok"]
+
+
+def test_json_line_protocol_is_utf8_when_windows_stdio_uses_legacy_encoding(tmp_path):
+    root = tmp_path / "zażółć"
+    root.mkdir()
+    env = os.environ.copy()
+    env["LOCALAPPDATA"] = str(tmp_path)
+    env["PYTHONIOENCODING"] = "cp1252"
+    process = subprocess.Popen([sys.executable, "-m", "mcp_code.ui_bridge"],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                               env=env)
+    request = {"id": 1, "method": "add_project", "params": {"root": str(root)}}
+    output, error = process.communicate((json.dumps(request) + "\n").encode("utf-8"), timeout=10)
+    assert process.returncode == 0, error.decode("utf-8", errors="replace")
+    response = json.loads(output.decode("utf-8"))
+    assert response["ok"] and response["result"]["name"] == root.name
