@@ -130,6 +130,7 @@ async fn tunnel_diagnose(state: tauri::State<'_, TunnelState>) -> Result<String,
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
         .manage(BridgeState::default())
         .invoke_handler(tauri::generate_handler![backend_call, tunnel_status, tunnel_save, tunnel_start, tunnel_stop, tunnel_diagnose])
         .setup(|app| {

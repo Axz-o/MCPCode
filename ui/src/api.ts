@@ -57,6 +57,14 @@ export interface Snapshot {
   changes: Change[]
   tasks: Task[]
   events: Event[]
+  summary?: {
+    projects: number
+    completed_tasks: number
+    pending_tasks: number
+    applied_changes: number
+    pending_changes: number
+    activity_days: { date: string; count: number }[]
+  }
 }
 
 export interface TunnelConfig {

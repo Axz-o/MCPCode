@@ -22,7 +22,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Bot Avatars
 
-`bot-avatars` 0.2.2 is used in the Simple Mode task status control. Source: https://github.com/Jakubantalik/Libraries.dev/tree/main/packages/bot-avatars. License: MIT.
+`bot-avatars` 0.2.2 is used for Mico on Home and in Appearance settings. Source: https://github.com/Jakubantalik/Libraries.dev/tree/main/packages/bot-avatars. License: MIT.
 
 Copyright (c) 2026 Jakub Antalik
 
@@ -31,3 +31,7 @@ Permission is hereby granted, free of charge, to any person obtaining a copy of 
 The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Tauri opener
+
+`@tauri-apps/plugin-opener` 2.7.3 and `tauri-plugin-opener` 2.7.3 open only the allowed ChatGPT URL from the Code workspace. License: MIT OR Apache-2.0. Source: https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/opener.

@@ -26,8 +26,16 @@ def test_bridge_uses_service_and_does_not_expose_backups(tmp_path):
     assert snapshot["changes"][0]["id"] == change["change_id"]
     assert "before" not in snapshot["changes"][0]
     assert "after_text" not in snapshot["changes"][0]
+    assert snapshot["summary"]["projects"] == 1
+    assert snapshot["summary"]["pending_changes"] == 1
+    assert snapshot["summary"]["applied_changes"] == 0
+    assert len(snapshot["summary"]["activity_days"]) == 7
+    assert sum(day["count"] for day in snapshot["summary"]["activity_days"]) == 2
     assert (root / "hello.txt").read_text() == "before\n"
     bridge.dispatch("approve_change", {"change_id": change["change_id"]})
+    approved_summary = bridge.dispatch("snapshot")["summary"]
+    assert approved_summary["pending_changes"] == 0
+    assert approved_summary["applied_changes"] == 1
     assert bridge.dispatch("read_file", {"project_id": project_id, "path": "hello.txt"})["content"] == "after"
     with pytest.raises(ValueError, match="Unsupported"):
         bridge.dispatch("run_shell", {"command": "whoami"})

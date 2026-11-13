@@ -8,13 +8,9 @@ import { MicoPlayground } from './MicoPlayground'
 import { AnimatedSegmentedControl } from './AnimatedSegmentedControl'
 import { swatchStyle } from './projectStyle'
 
-type InterfaceMode = 'simple' | 'advanced'
-
 interface Props {
   value: AppearanceSettings
-  mode: InterfaceMode
   onChange: (patch: Partial<AppearanceSettings>) => void
-  onModeChange: (mode: InterfaceMode) => void
 }
 
 function Choice<T extends string>({ label, options, value, onChange, reducedMotion }: { label: string; options: { id: T; name: string; icon?: typeof Sun }[]; value: T; onChange: (value: T) => void; reducedMotion: boolean }) {
@@ -25,14 +21,13 @@ function Row({ title, description, children }: { title: string; description: str
   return <div className="appearance-row"><div className="appearance-row-copy"><strong>{title}</strong><p>{description}</p></div><div className="appearance-row-control">{children}</div></div>
 }
 
-export function AppearanceSettingsView({ value, mode, onChange, onModeChange }: Props) {
+export function AppearanceSettingsView({ value, onChange }: Props) {
   const [micoPreview, setMicoPreview] = useState<BotAvatarState>('default')
   return <div className="appearance-settings-view">
     <header className="appearance-page-header"><h1>Settings</h1><p>Choose how MCP Code looks and feels on this device.</p></header>
     <section className="appearance-group" aria-labelledby="appearance-style-heading"><div className="appearance-group-heading"><h2 id="appearance-style-heading">Interface</h2><p>Style and theme are independent.</p></div>
       <Row title="Visual style" description="The same workspace and tools in two visual treatments."><Choice label="Visual style" value={value.style} onChange={style => onChange({ style })} reducedMotion={value.reducedMotion} options={[{ id: 'native', name: 'macOS Native' }, { id: 'liquid', name: 'iOS Liquid' }]} /></Row>
       <Row title="Theme" description="Follow the system or set a theme for MCP Code."><Choice label="Theme" value={value.theme} onChange={theme => onChange({ theme })} reducedMotion={value.reducedMotion} options={[{ id: 'system', name: 'System', icon: Monitor }, { id: 'light', name: 'Light', icon: Sun }, { id: 'dark', name: 'Dark', icon: Moon }]} /></Row>
-      <Row title="Workspace mode" description="Advanced reveals the complete MCP toolset."><Choice label="Workspace mode" value={mode} onChange={onModeChange} reducedMotion={value.reducedMotion} options={[{ id: 'simple', name: 'Simple' }, { id: 'advanced', name: 'Advanced' }]} /></Row>
       <Row title="Accent" description="Used for selection and primary controls."><div className="appearance-accent-list" role="group" aria-label="Accent color">{([['blue', '#4b75ad'], ['teal', '#418b83'], ['plum', '#816c9f'], ['graphite', '#737984']] as const).map(([id, color]) => <button type="button" key={id} className="appearance-accent" style={{ background: color }} aria-label={`${id} accent`} aria-pressed={value.accent === id} onClick={() => onChange({ accent: id })}>{value.accent === id && <Check size={15} strokeWidth={2.4} />}</button>)}</div></Row>
     </section>
     <section className="appearance-group" aria-labelledby="appearance-reading-heading"><div className="appearance-group-heading"><h2 id="appearance-reading-heading">Reading and motion</h2><p>Changes apply immediately.</p></div>

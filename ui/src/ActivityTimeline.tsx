@@ -6,10 +6,10 @@ import { motionEase, motionTiming } from './motion'
 
 const eventTypes: Record<string, { title: string; status: string; icon: typeof Check }> = {
   project_added: { title: 'Project added', status: 'Recorded', icon: FolderPlus },
-  change_pending: { title: 'Change proposed', status: 'Pending', icon: GitBranch },
+  change_pending: { title: 'Change proposed', status: 'Proposed', icon: GitBranch },
   change_approved: { title: 'Change approved', status: 'Approved', icon: Check },
   change_rolled_back: { title: 'Change rolled back', status: 'Rolled back', icon: RotateCcw },
-  task_pending: { title: 'Task requested', status: 'Pending', icon: TerminalSquare },
+  task_pending: { title: 'Task requested', status: 'Requested', icon: TerminalSquare },
   task_finished: { title: 'Task finished', status: 'Finished', icon: TerminalSquare },
 }
 

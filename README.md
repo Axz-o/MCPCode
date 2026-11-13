@@ -14,9 +14,9 @@ MCP Code is a Windows desktop control panel and a local Streamable HTTP MCP serv
 
 ## Architecture
 
-### Liquid desktop preview (0.2.0-dev)
+### Windows desktop public alpha candidate (0.1.0)
 
-The current `feature/liquid-ui` checkpoint adds the macOS-inspired shell and Simple Mode Home, including slim native scrollbars. Simple Mode starts with Home, Projects, Activity and Settings; Advanced Mode retains detailed controls. See the [Stage A/B audit](docs/LIQUID_UI_2_RESEARCH.md). The remaining screens await visual review.
+The current `feature/liquid-ui` branch has one desktop navigation with Home, Code, Projects, Activity and Settings. Code is a workspace for an external AI client using the local MCP server; it shows real project, connection, event, task and approval state without simulating an embedded AI chat. Project files, change approval, fixed tasks and connection diagnostics remain available through contextual actions. See the [UI source research](docs/UI_REFERENCE_RESEARCH.md) and [visual review](docs/UI_QUALITY_REVIEW.md).
 
 The new Windows desktop interface lives in `ui/`. React/TypeScript calls Tauri commands, which own a private JSON-line Python sidecar. The sidecar reuses the same `Service`, `Store`, `TaskRunner`, MCP server, SQLite state, and Bearer token as the original PySide6 app. No desktop management HTTP listener is exposed. The original `start.bat`, `build.bat`, and `mcp_code/app.py` remain available.
 
@@ -30,9 +30,9 @@ npm ci
 npm run tauri dev
 ```
 
-The development window starts the Python bridge from the repository's `.venv`. Start the MCP server from Dashboard or Connections. Server and tunnel auto-start are off by default. Projects, permissions, file previews, change approvals, fixed tasks, and activity use the existing backend. Task commands prefer a project `.venv`, then an explicitly chosen interpreter, then Python on `PATH`. The exact selected command is shown before task approval. Approved project code runs as your Windows user.
+The development window starts the Python bridge from the repository's `.venv`. Start the MCP server from Home, Code or Connection settings. Server and tunnel auto-start are off by default. Projects, permissions, file previews, change approvals, fixed tasks, and activity use the existing backend. Task commands prefer a project `.venv`, then an explicitly chosen interpreter, then Python on `PATH`. The exact selected command is shown before task approval. Approved project code runs as your Windows user.
 
-Press **Ctrl+K** for the command palette. The active navigation selection and connection controls use Motion layout transitions. The compact Overview reads live workspace state; the UI component choices and licenses are documented in [Liquid design notes](ui/DESIGN.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Press **Ctrl+K** for the command palette. The active navigation selection and connection controls use Motion layout transitions. Home shows real SQLite aggregates and seven days of recorded events. The UI component choices and licenses are documented in [Liquid design notes](ui/DESIGN.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
 
 To build the Windows installer and bundled sidecar:
 
@@ -44,7 +44,7 @@ cd ..
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build_liquid.ps1
 ```
 
-The script creates `ui/src-tauri/binaries/mcp-code-sidecar.exe`, builds the frontend, and invokes Tauri packaging. Generated binaries are ignored by Git. The packaged app uses the bundled Python sidecar; users do not need to install Python or Node.js. Verify the installer output under `ui/src-tauri/target/release/bundle/` before sharing it. This is a development preview, not a published release.
+The script creates `ui/src-tauri/binaries/mcp-code-sidecar.exe`, builds the frontend, and invokes Tauri packaging. Generated binaries are ignored by Git. The packaged app uses the bundled Python sidecar; users do not need to install Python or Node.js. Verify the installer output under `ui/src-tauri/target/release/bundle/` before sharing it. The installer remains a release candidate until manual checks pass; nothing is published automatically.
 
 The Connections page can start and stop an app-owned official `tunnel-client.exe`, run its `doctor --profile ... --explain` check, and show sanitized process logs. Choose the executable and profile in Settings, or put the official executable on `PATH`. The process must inherit `CONTROL_PLANE_API_KEY` from a secure environment; the app never stores or displays the key. A running process is shown as **Process running**, not as proof of remote connection. Tunnel auto-start and reconnect require explicit opt-in. Existing tunnel profiles are not modified by the app.
 
@@ -78,7 +78,7 @@ The app listens only after you click **Uruchom MCP**. The default endpoint is `h
 
 For a server-only process without the GUI, use `.\.venv\Scripts\python.exe -m mcp_code.app --server --port 8765` (or `MCP Code.exe --server --port 8765` from the packaged folder). This uses the same SQLite state and bearer token.
 
-Add a project in **Projects**. It starts with read access only. Select it, then use **Settings** to grant edit, delete, or build permissions. These permissions are checked on every MCP call and again when a queued action is approved. MCP edit tools create a pending diff in **Changes**. Inspect and approve it locally. Build and test requests appear in **Tasks**; the app shows the exact command before execution.
+Add a project in **Projects**. It starts with read access only. Select it, then use the project's **Permissions** section to grant edit, delete, or build access. These permissions are checked on every MCP call and again when a queued action is approved. MCP edit tools create a pending diff in **Change approvals**, available from Code or Settings. Inspect and approve it locally. Build and test requests appear in **Tasks**, also reachable from Code or Settings; the app shows the exact command before execution.
 
 To run tests: `.\.venv\Scripts\python.exe -m pytest -q`. To build a Windows folder containing `MCP Code.exe`, run `build.bat`. Keep the entire `dist\MCP Code` folder together.
 

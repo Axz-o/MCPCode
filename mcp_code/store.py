@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import threading
+from datetime import datetime, timedelta
 from pathlib import Path
 
 
@@ -156,3 +157,29 @@ class Store:
     def events(self, limit: int = 40):
         with self.connect() as db:
             return [dict(r) for r in db.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,))]
+
+    def workspace_summary(self):
+        """Aggregate real local records without relying on the snapshot's display limits."""
+        today = datetime.now().astimezone().date()
+        days = [(today - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
+        with self.connect() as db:
+            project_count = db.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
+            task_counts = db.execute("""SELECT
+                COUNT(*) FILTER (WHERE status='passed'),
+                COUNT(*) FILTER (WHERE status='pending')
+                FROM tasks""").fetchone()
+            change_counts = db.execute("""SELECT
+                COUNT(*) FILTER (WHERE status='approved'),
+                COUNT(*) FILTER (WHERE status='pending')
+                FROM changes""").fetchone()
+            event_counts = {row[0]: row[1] for row in db.execute("""SELECT date(created_at, 'localtime'), COUNT(*)
+                FROM events WHERE created_at >= datetime('now', '-8 days')
+                GROUP BY date(created_at, 'localtime')""")}
+        return {
+            "projects": project_count,
+            "completed_tasks": task_counts[0],
+            "pending_tasks": task_counts[1],
+            "applied_changes": change_counts[0],
+            "pending_changes": change_counts[1],
+            "activity_days": [{"date": day, "count": event_counts.get(day, 0)} for day in days],
+        }

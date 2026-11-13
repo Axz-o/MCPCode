@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from 'motion/react'
 import {
   Activity, ArrowRight, Bell, Check, CheckCircle2, ChevronDown, ChevronRight,
   CircleHelp, Code2, File, FileCode2, Folder, FolderPlus, GitBranch, HardDrive,
-  House, type LayoutDashboard, ListChecks, LoaderCircle, LockKeyhole, Play, Plus,
+  House, type LayoutDashboard, Link2, ListChecks, LoaderCircle, LockKeyhole, Play, Plus,
   RefreshCw, Search, Settings2, ShieldCheck, Square, TerminalSquare, Trash2, X,
 } from 'lucide-react'
 import { addedProjectId, call, type BackendParams, type Project, type Snapshot, type TunnelConfig, type TunnelStatus } from './api'
@@ -14,9 +15,9 @@ import { ConnectionDock } from './ConnectionDock'
 import { ConnectionsView } from './ConnectionsView'
 import { AppearanceSettingsView } from './AppearanceSettingsView'
 import { ActivityTimeline } from './ActivityTimeline'
+import { CodeWorkspace } from './CodeWorkspace'
 import { HomeView } from './HomeView'
 import { LiquidNavigation } from './LiquidNavigation'
-import { ModeSwitch } from './ModeSwitch'
 import { loadAppearance, saveAppearance, type AppearanceSettings } from './appearance'
 import { loadProjectAppearances, saveProjectAppearances, type ProjectAppearances, type ProjectAppearanceOverride } from './projectAppearance'
 import { ProjectGlyph } from './ProjectGlyph'
@@ -28,8 +29,7 @@ import { DropdownMenu } from './vendor/arc/dropdown-menu'
 import { gentle, pageMotion, spring } from './motion'
 import './index.css'
 
-type Page = 'dashboard' | 'projects' | 'explorer' | 'changes' | 'tasks' | 'connections' | 'activity' | 'settings'
-type InterfaceMode = 'simple' | 'advanced'
+type Page = 'dashboard' | 'code' | 'projects' | 'explorer' | 'changes' | 'tasks' | 'connections' | 'activity' | 'settings'
 type Toast = { id: number; message: string; kind: 'success' | 'error' }
 type FileItem = { name: string; type: 'directory' | 'file'; size: number | null }
 type FileList = { path: string; total: number; offset: number; items: FileItem[] }
@@ -38,22 +38,14 @@ type AvailableTask = { key: string; command: string[]; requires_local_approval: 
 const isMac = /Mac/.test(navigator.platform)
 const shortcutModifier = isMac ? '⌘' : 'Ctrl'
 
-const advancedNav: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
+const nav: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Home', icon: House },
+  { id: 'code', label: 'Code', icon: Code2 },
   { id: 'projects', label: 'Projects', icon: HardDrive },
-  { id: 'explorer', label: 'Explorer', icon: Folder },
-  { id: 'changes', label: 'Changes', icon: GitBranch },
-  { id: 'tasks', label: 'Tasks', icon: TerminalSquare },
-  { id: 'connections', label: 'Connections', icon: Activity },
   { id: 'activity', label: 'Activity', icon: ListChecks },
   { id: 'settings', label: 'Settings', icon: Settings2 },
 ]
-const simpleNav: typeof advancedNav = [
-  { id: 'dashboard', label: 'Home', icon: House },
-  { id: 'projects', label: 'Projects', icon: HardDrive },
-  { id: 'activity', label: 'Activity', icon: Activity },
-  { id: 'settings', label: 'Settings', icon: Settings2 },
-]
+const detailPageLabels: Partial<Record<Page, string>> = { explorer: 'Files', changes: 'Change approvals', tasks: 'Tasks', connections: 'Connection' }
 
 const labels: Record<string, string> = {
   pending: 'Pending', approved: 'Approved', rejected: 'Rejected', conflict: 'Conflict',
@@ -116,7 +108,6 @@ function App() {
   const [diagnostics, setDiagnostics] = useState('')
   const [appearance, setAppearance] = useState<AppearanceSettings>(loadAppearance)
   const [projectAppearances, setProjectAppearances] = useState<ProjectAppearances>(loadProjectAppearances)
-  const [interfaceMode, setInterfaceMode] = useState<InterfaceMode>(localStorage.getItem('mcp-code.interfaceMode') === 'advanced' ? 'advanced' : 'simple')
   const [systemDark, setSystemDark] = useState(window.matchMedia('(prefers-color-scheme: dark)').matches)
   const [port, setPort] = useState(Number(localStorage.getItem('liquid.port') ?? '8765'))
   const [onboardDismissed, setOnboardDismissed] = useState(localStorage.getItem('liquid.onboardDismissed') === '1')
@@ -127,7 +118,6 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [confirmAction, setConfirmAction] = useState<{ title: string; body: string; action: () => void } | null>(null)
 
-  const nav = interfaceMode === 'simple' ? simpleNav : advancedNav
   const theme = appearance.theme === 'system' ? (systemDark ? 'dark' : 'light') : appearance.theme
   const systemReduced = useReducedMotion()
   const motionOff = appearance.reducedMotion || !!systemReduced
@@ -160,12 +150,6 @@ function App() {
 
   function resetProjectAppearance(item: Project) {
     setProjectAppearances(current => { const next = { ...current }; delete next[item.id]; return next })
-  }
-
-  function changeMode(next: InterfaceMode) {
-    setInterfaceMode(next)
-    localStorage.setItem('mcp-code.interfaceMode', next)
-    if (next === 'simple' && !simpleNav.some(item => item.id === page)) setPage('dashboard')
   }
 
   function toggleSidebar() {
@@ -297,7 +281,17 @@ function App() {
       if (typeof path === 'string' && tunnelDraft) await saveTunnel({ ...tunnelDraft, executable: path })
     } catch (cause) { toast(String(cause), 'error') }
   }
+  async function openChatGPT() {
+    try { await openUrl('https://chatgpt.com/') }
+    catch (cause) { toast(`Could not open ChatGPT: ${String(cause)}`, 'error') }
+  }
+  async function copyEndpoint() {
+    if (!server?.endpoint) return
+    try { await navigator.clipboard.writeText(server.endpoint); toast('Local endpoint copied') }
+    catch (cause) { toast(`Could not copy endpoint: ${String(cause)}`, 'error') }
+  }
   function selectProject(id: number) { setProjectId(id); setFilePath('.'); setFileSearch(null); setFilePreview(null) }
+  function activateProject(id: number) { selectProject(id); void act('active-project', 'set_active', { project_id: id }) }
   function navigateFileList(event: React.KeyboardEvent<HTMLDivElement>) {
     if (!(event.target instanceof HTMLButtonElement) || !event.target.classList.contains('file-row')) return
     if (event.key === 'ArrowLeft' && filePath !== '.' && !fileSearch) {
@@ -332,29 +326,31 @@ function App() {
     else apply()
   }
   const server = snapshot?.server
-  const pageTitle = (nav.find(item => item.id === page) ?? advancedNav.find(item => item.id === page))?.label ?? 'Home'
+  const pageTitle = nav.find(item => item.id === page)?.label ?? detailPageLabels[page] ?? 'Home'
   const onboarding = snapshot && !snapshot.projects.length && !onboardDismissed
-  const pendingCount = pendingChanges.length + pendingTasks.length
+  const pendingCount = snapshot?.summary ? snapshot.summary.pending_changes + snapshot.summary.pending_tasks : pendingChanges.length + pendingTasks.length
   const paletteActions: PaletteAction[] = [
     ...nav.map(item => ({ id: `page-${item.id}`, label: item.label, group: 'Navigate' as const, icon: item.icon, keys: item.id === 'dashboard' ? [shortcutModifier.toUpperCase(), '1'] : item.id === 'projects' ? [shortcutModifier.toUpperCase(), '2'] : undefined, run: () => setPage(item.id) })),
-    ...(snapshot?.projects ?? []).map(item => ({ id: `project-${item.id}`, label: item.name, detail: shortPath(item.root), group: 'Projects' as const, icon: Folder, keywords: [item.root], run: () => { selectProject(item.id); setPage('projects') } })),
+    ...(snapshot?.projects ?? []).map(item => ({ id: `project-${item.id}`, label: item.name, detail: shortPath(item.root), group: 'Projects' as const, icon: Folder, keywords: [item.root], run: () => { activateProject(item.id); setPage('code') } })),
     { id: 'add-project', label: 'Add project', detail: 'Choose a local folder', group: 'Actions', icon: FolderPlus, run: () => void addProject() },
     { id: 'refresh', label: 'Refresh workspace', detail: 'Reload local state', group: 'Actions', icon: RefreshCw, run: () => void refresh() },
     { id: 'toggle-mcp', label: server?.state === 'running' ? 'Stop MCP server' : 'Start MCP server', group: 'Actions', icon: server?.state === 'running' ? Square : Play, run: () => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port }) },
     { id: 'toggle-tunnel', label: tunnel?.state === 'process_running' ? 'Stop tunnel' : 'Start tunnel', detail: 'Official tunnel-client', group: 'Actions', icon: Activity, run: () => void tunnelAction(tunnel?.state === 'process_running' ? 'tunnel_stop' : 'tunnel_start') },
     { id: 'diagnose-tunnel', label: 'Diagnose tunnel', detail: 'Run tunnel-client doctor', group: 'Actions', icon: ShieldCheck, run: () => { setPage('connections'); void tunnelAction('tunnel_diagnose') } },
-    { id: 'switch-mode', label: interfaceMode === 'simple' ? 'Switch to Advanced mode' : 'Switch to Simple mode', group: 'Actions', icon: Settings2, run: () => changeMode(interfaceMode === 'simple' ? 'advanced' : 'simple') },
+    { id: 'open-changes', label: 'Review changes', group: 'Actions', icon: GitBranch, run: () => setPage('changes') },
+    { id: 'open-tasks', label: 'Open tasks', group: 'Actions', icon: TerminalSquare, run: () => setPage('tasks') },
+    { id: 'open-connections', label: 'Connection settings', group: 'Actions', icon: Link2, run: () => setPage('connections') },
   ]
 
   const content = (() => {
     if (!snapshot) return <div className="loading-page"><LoaderCircle className="spin" size={26} /> Connecting to local backend…</div>
-    if (page === 'dashboard') return <HomeView projects={snapshot.projects} events={snapshot.events} tasks={snapshot.tasks} server={snapshot.server} tunnel={tunnel} pendingChanges={pendingChanges.length} pendingTasks={pendingTasks.length} busy={busy !== null} appearance={appearance} projectAppearances={projectAppearances} theme={theme} onProjectAppearance={updateProjectAppearance} onResetProjectAppearance={resetProjectAppearance} onAddProject={() => void addProject()} onProject={id => { selectProject(id); setPage('projects') }} onChanges={() => setPage('changes')} onTasks={() => setPage('tasks')} onActivity={() => setPage('activity')} onConnections={() => setPage('connections')} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} />
-    if (interfaceMode === 'simple' && page === 'settings') return <AppearanceSettingsView value={appearance} mode={interfaceMode} onChange={updateAppearance} onModeChange={changeMode} />
+    if (page === 'dashboard') return <HomeView projects={snapshot.projects} events={snapshot.events} tasks={snapshot.tasks} summary={snapshot.summary} server={snapshot.server} tunnel={tunnel} pendingChanges={snapshot.summary?.pending_changes ?? pendingChanges.length} pendingTasks={snapshot.summary?.pending_tasks ?? pendingTasks.length} busy={busy !== null} appearance={appearance} projectAppearances={projectAppearances} theme={theme} onProjectAppearance={updateProjectAppearance} onResetProjectAppearance={resetProjectAppearance} onAddProject={() => void addProject()} onProject={id => { activateProject(id); setPage('code') }} onChanges={() => setPage('changes')} onTasks={() => setPage('tasks')} onActivity={() => setPage('activity')} onCode={() => setPage('code')} onConnections={() => setPage('connections')} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} />
+    if (page === 'code') return <CodeWorkspace snapshot={snapshot} tunnel={tunnel} project={project} busy={busy !== null} reducedMotion={motionOff} onProject={activateProject} onAddProject={() => void addProject()} onStartMcp={() => void act('server', 'start_mcp', { port }, 'Local MCP server started')} onConnections={() => setPage('connections')} onChanges={() => setPage('changes')} onTasks={() => setPage('tasks')} onActivity={() => setPage('activity')} onOpenChatGPT={() => void openChatGPT()} onCopyEndpoint={() => void copyEndpoint()} />
     if (page === 'projects') return <><SectionHead eyebrow="YOUR WORKSPACES" title="Projects" action={<Button variant="primary" icon={FolderPlus} onClick={() => void addProject()} disabled={busy !== null}>Add project</Button>} />
       {snapshot.projects.length ? <div className="project-layout"><div className="project-list">{snapshot.projects.map(item => <motion.div layout key={item.id} className={`project-card project-card-with-menu ${projectId === item.id ? 'selected' : ''}`} transition={spring}>
-        <button type="button" className="project-card-main" onClick={() => selectProject(item.id)}><ProjectGlyph project={item} overrides={projectAppearances} defaults={appearance} theme={theme} /><span className="project-card-copy"><strong>{item.name}</strong><small>{shortPath(item.root)}</small></span><span className="project-arrow"><ArrowRight size={16} /></span></button><ProjectAppearanceMenu project={item} overrides={projectAppearances} defaults={appearance} onChange={updateProjectAppearance} onReset={resetProjectAppearance} /></motion.div>)}</div>
+        <button type="button" className="project-card-main" onClick={() => activateProject(item.id)}><ProjectGlyph project={item} overrides={projectAppearances} defaults={appearance} theme={theme} /><span className="project-card-copy"><strong>{item.name}</strong><small>{shortPath(item.root)}</small></span><span className="project-arrow"><ArrowRight size={16} /></span></button><ProjectAppearanceMenu project={item} overrides={projectAppearances} defaults={appearance} onChange={updateProjectAppearance} onReset={resetProjectAppearance} /></motion.div>)}</div>
         {project && <motion.div layout className="project-detail" transition={gentle}><Panel><div className="detail-title"><ProjectGlyph project={project} overrides={projectAppearances} defaults={appearance} theme={theme} size={24} /><div><span className="eyebrow">Project {project.id}</span><h2>{project.name}</h2><p>{shortPath(project.root)}</p></div></div>
-          <div className="detail-actions"><Button icon={Folder} onClick={() => { setPage('explorer'); setFilePath('.') }}>Explore files</Button><Button icon={TerminalSquare} onClick={() => setPage('tasks')}>Open tasks</Button></div></Panel>
+          <div className="detail-actions"><Button variant="primary" icon={Code2} onClick={() => setPage('code')}>Open in Code</Button><Button icon={Folder} onClick={() => { setPage('explorer'); setFilePath('.') }}>Explore files</Button><Button icon={TerminalSquare} onClick={() => setPage('tasks')}>Open tasks</Button></div></Panel>
           <Panel><ProjectAppearanceEditor project={project} overrides={projectAppearances} defaults={appearance} onChange={updateProjectAppearance} onReset={resetProjectAppearance} /></Panel>
           <Panel><SectionHead eyebrow="ACCESS CONTROL" title="Permissions" />
             {(['can_read', 'can_edit', 'can_delete', 'can_build'] as const).map(key => <div className="permission-row" key={key}><div><strong>{key.replace('can_', '').replace(/^./, c => c.toUpperCase())}</strong><small>{key === 'can_read' ? 'Read project files' : key === 'can_build' ? 'Request fixed build and test tasks' : `${key.replace('can_', '')} files after local approval`}</small></div><button type="button" role="switch" aria-checked={!!project[key]} aria-label={`${key.replace('can_', '')} access`} className={`switch ${project[key] ? 'on' : ''}`} onClick={() => togglePermission(key)} disabled={busy !== null}><span /></button></div>)}
@@ -382,27 +378,28 @@ function App() {
     if (page === 'connections') return <ConnectionsView server={server ?? null} tunnel={tunnel} port={port} busy={busy !== null} diagnostics={diagnostics} reducedMotion={motionOff} fluid={appearance.motionIntensity === 'fluid'} onRefresh={() => void refresh()} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port }, server?.state === 'running' ? 'MCP server stopped' : 'MCP server started')} onTunnelToggle={() => void tunnelAction(tunnel?.state === 'process_running' ? 'tunnel_stop' : 'tunnel_start')} onDiagnose={() => void tunnelAction('tunnel_diagnose')} />
     if (page === 'activity') return <div className="advanced-page"><SectionHead eyebrow="Recent workspace events" title="Activity" action={<span className="count-label">Latest {snapshot.events.length} events</span>} />
       <ActivityTimeline events={snapshot.events} projects={snapshot.projects} reducedMotion={motionOff} /></div>
-    return <><AppearanceSettingsView value={appearance} mode={interfaceMode} onChange={updateAppearance} onModeChange={changeMode} /><div className="settings-grid">
+    return <><AppearanceSettingsView value={appearance} onChange={updateAppearance} /><div className="settings-grid">
+      <Panel><SectionHead title="Workspace tools" /><div className="setting-row"><div><strong>Connection and diagnostics</strong><small>Local MCP, secure tunnel and their separate status checks.</small></div><Button onClick={() => setPage('connections')}>Open</Button></div><div className="setting-row"><div><strong>Change approvals</strong><small>Review proposed diffs before they reach project files.</small></div><Button onClick={() => setPage('changes')}>Open</Button></div><div className="setting-row"><div><strong>Approved tasks</strong><small>Only fixed project commands can run after local approval.</small></div><Button onClick={() => setPage('tasks')}>Open</Button></div><div className="setting-row"><div><strong>File explorer</strong><small>Browse registered project files within their permissions.</small></div><Button onClick={() => setPage('explorer')}>Open</Button></div></Panel>
       <Panel><SectionHead eyebrow="LOCAL SERVER" title="MCP configuration" /><div className="setting-row"><div><strong>Listening port</strong><small>Loopback only. Takes effect when starting the server.</small></div><input className="port-input" type="number" min="1024" max="65535" aria-label="MCP server port" value={port} onChange={event => setPort(Number(event.target.value))} /></div><div className="setting-row"><div><strong>Authentication</strong><small>Existing local Bearer token remains required.</small></div><LockKeyhole size={18} className="muted-icon" /></div></Panel>
       <Panel><SectionHead eyebrow="TUNNEL" title="Official client" /><div className="setting-row"><div><strong>Executable</strong><small>{tunnelDraft?.executable || 'Find tunnel-client.exe on PATH'}</small></div><Button variant="ghost" onClick={() => void chooseTunnelExecutable()}>Choose</Button></div><div className="setting-row"><div><strong>Profile</strong><small>Used with tunnel-client run --profile</small></div><input className="settings-input" aria-label="Tunnel profile" value={tunnelDraft?.profile ?? ''} onChange={event => setTunnelDraft(current => current ? { ...current, profile: event.target.value } : current)} /></div><div className="setting-row"><div><strong>Start local MCP with app</strong><small>Off by default</small></div><button type="button" className={`switch ${tunnelDraft?.auto_start_mcp ? 'on' : ''}`} role="switch" aria-checked={!!tunnelDraft?.auto_start_mcp} onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, auto_start_mcp: !tunnelDraft.auto_start_mcp, mcp_port: port })}><span /></button></div><div className="setting-row"><div><strong>Start tunnel with app</strong><small>Requires credential in the app environment</small></div><button type="button" className={`switch ${tunnelDraft?.auto_start_tunnel ? 'on' : ''}`} role="switch" aria-checked={!!tunnelDraft?.auto_start_tunnel} onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, auto_start_tunnel: !tunnelDraft.auto_start_tunnel })}><span /></button></div><div className="setting-row"><div><strong>Reconnect on unexpected exit</strong><small>Retries only processes started by this app</small></div><button type="button" className={`switch ${tunnelDraft?.reconnect ? 'on' : ''}`} role="switch" aria-checked={!!tunnelDraft?.reconnect} onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, reconnect: !tunnelDraft.reconnect })}><span /></button></div><Button variant="primary" onClick={() => tunnelDraft && void saveTunnel({ ...tunnelDraft, mcp_port: port })} disabled={busy !== null || !tunnelDraft}>Save tunnel settings</Button></Panel>
-      <Panel><SectionHead eyebrow="ACCOUNT · UPDATES & ABOUT" title="App information" /><div className="setting-row"><div><strong>Account</strong><small>Unavailable in this local build. No sign-in or cloud sync is configured.</small></div></div><div className="setting-row"><div><strong>Updates</strong><small>Automatic update checking is not available in this development build.</small></div></div><div className="setting-row"><div><strong>Backend version</strong><small>Existing Python MCP service</small></div><code>{snapshot.version}</code></div><div className="setting-row"><div><strong>Desktop preview</strong><small>React + Tauri 2</small></div><code>0.2.0-dev</code></div></Panel></div></>
+      <Panel><SectionHead eyebrow="ACCOUNT · UPDATES & ABOUT" title="App information" /><div className="setting-row"><div><strong>Account</strong><small>Unavailable in this local build. No sign-in or cloud sync is configured.</small></div></div><div className="setting-row"><div><strong>Updates</strong><small>Automatic update checking is not configured for this alpha.</small></div></div><div className="setting-row"><div><strong>Backend version</strong><small>Existing Python MCP service</small></div><code>{snapshot.version}</code></div><div className="setting-row"><div><strong>Desktop version</strong><small>Windows public alpha candidate</small></div><code>0.1.0</code></div></Panel></div></>
   })()
 
-  return <MotionConfig reducedMotion={motionOff ? 'always' : 'user'}><div className="window-frame" data-theme={theme} data-style={appearance.style} data-mode={interfaceMode} data-motion={motionOff ? 'off' : 'on'} data-motion-intensity={appearance.motionIntensity}>
+  return <MotionConfig reducedMotion={motionOff ? 'always' : 'user'}><div className="window-frame" data-theme={theme} data-style={appearance.style} data-motion={motionOff ? 'off' : 'on'} data-motion-intensity={appearance.motionIntensity}>
     <Titlebar projectName={project?.name ?? 'Workspace'} collapsed={collapsed} onToggleSidebar={toggleSidebar} onError={windowError} />
     <div className={`app-shell alpha-shell ${collapsed ? 'sidebar-collapsed' : ''} ${sidebarResizing ? 'sidebar-resizing' : ''}`} style={!collapsed ? { gridTemplateColumns: `${sidebarWidth}px minmax(0, 1fr)` } : undefined}>
     <aside className="sidebar" aria-label="Workspace navigation">
       <div className="sidebar-rail">
         <button type="button" className="rail-brand" aria-label="MCP Code Home" title="Home" onClick={() => setPage('dashboard')}><img src="/interface-logo.png" alt="" /></button>
         <button type="button" className="rail-search" aria-label="Open command palette" title={`Search commands (${shortcutModifier} K)`} onClick={() => setPaletteOpen(true)}><Search size={17} /></button>
-        <div className="rail-nav-scroll"><LiquidNavigation items={nav} active={interfaceMode === 'simple' && (page === 'changes' || page === 'tasks') ? 'activity' : page} onSelect={setPage} badges={{ activity: pendingCount, changes: pendingChanges.length, tasks: pendingTasks.length }} fluid={appearance.style === 'liquid' && appearance.motionIntensity === 'fluid'} reducedMotion={motionOff} /></div>
-        {collapsed && <div className="rail-bottom"><ModeSwitch value={interfaceMode} onChange={changeMode} reducedMotion={motionOff} presentation="compact" /><button type="button" className="rail-connection" aria-label={`Connections: MCP ${server?.state === 'running' ? 'running' : 'stopped'}, tunnel ${tunnel?.state === 'process_running' ? 'running' : 'stopped'}`} title="Connections" onClick={() => setPage('connections')}><span className={`dock-live-dot ${server?.state === 'running' ? 'live' : ''}`} /><Activity size={18} /></button></div>}
+        <div className="rail-nav-scroll"><LiquidNavigation items={nav} active={['changes', 'tasks', 'explorer', 'connections'].includes(page) ? 'code' : page} onSelect={setPage} badges={{ activity: pendingCount }} fluid={appearance.style === 'liquid' && appearance.motionIntensity === 'fluid'} reducedMotion={motionOff} /></div>
+        {collapsed && <div className="rail-bottom"><button type="button" className="rail-connection" aria-label={`Connections: MCP ${server?.state === 'running' ? 'running' : 'stopped'}, tunnel ${tunnel?.state === 'process_running' ? 'running' : 'stopped'}`} title="Connections" onClick={() => setPage('connections')}><span className={`dock-live-dot ${server?.state === 'running' ? 'live' : ''}`} /><Activity size={18} /></button></div>}
       </div>
       <div className="sidebar-panel" aria-hidden={collapsed} inert={collapsed}>
         <div className="workspace-heading"><strong>Workspace</strong><span>{snapshot?.projects.length ?? 0} projects</span></div>
         <button type="button" className="workspace-search" onClick={() => setPaletteOpen(true)}><Search size={15} /><span>Search commands</span><kbd>{shortcutModifier} K</kbd></button>
-        <div className="workspace-panel-scroll"><SidebarProjectList projects={snapshot?.projects ?? []} activeProjectId={projectId} appearances={projectAppearances} defaults={appearance} theme={theme} onSelect={item => { selectProject(item.id); setPage('projects'); void act('active-project', 'set_active', { project_id: item.id }) }} onAdd={() => void addProject()} /></div>
-        <div className="workspace-panel-bottom"><ModeSwitch value={interfaceMode} onChange={changeMode} reducedMotion={motionOff} presentation="expanded" />{!collapsed && <ConnectionDock server={server ?? null} tunnel={tunnel} busy={busy !== null} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} onTunnelToggle={() => void tunnelAction(tunnel?.state === 'process_running' ? 'tunnel_stop' : 'tunnel_start')} onConnections={() => setPage('connections')} />}<div className="sidebar-version"><span>v0.2.0-dev</span></div></div>
+        <div className="workspace-panel-scroll"><SidebarProjectList projects={snapshot?.projects ?? []} activeProjectId={projectId} appearances={projectAppearances} defaults={appearance} theme={theme} onSelect={item => { activateProject(item.id); setPage('code') }} onAdd={() => void addProject()} /></div>
+        <div className="workspace-panel-bottom">{!collapsed && <ConnectionDock server={server ?? null} tunnel={tunnel} busy={busy !== null} onMcpToggle={() => void act('server', server?.state === 'running' ? 'stop_mcp' : 'start_mcp', server?.state === 'running' ? {} : { port })} onTunnelToggle={() => void tunnelAction(tunnel?.state === 'process_running' ? 'tunnel_stop' : 'tunnel_start')} onConnections={() => setPage('connections')} />}<div className="sidebar-version"><span>v0.1.0 alpha</span></div></div>
       </div>
       {!collapsed && <div className="sidebar-resize-handle" role="separator" aria-label="Resize workspace sidebar" aria-orientation="vertical" aria-valuemin={240} aria-valuemax={380} aria-valuenow={sidebarWidth} tabIndex={0}
         onPointerDown={event => { if (event.button !== 0) return; resizingSidebar.current = true; setSidebarResizing(true); event.currentTarget.setPointerCapture(event.pointerId) }}
@@ -411,7 +408,7 @@ function App() {
         onLostPointerCapture={() => { resizingSidebar.current = false; setSidebarResizing(false) }}
         onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); resizeSidebar(sidebarWidth + (event.key === 'ArrowRight' ? 16 : -16)) } else if (event.key === 'Home') { event.preventDefault(); resizeSidebar(240) } else if (event.key === 'End') { event.preventDefault(); resizeSidebar(380) } }} />}
     </aside>
-    <main className="main"><header className="topbar"><div className="topbar-title"><DropdownMenu label={project?.name ?? 'Workspace'} icon={<Folder size={14} />} items={[...(snapshot?.projects ?? []).map(item => ({ label: item.name, icon: <Folder size={15} />, onSelect: () => { selectProject(item.id); setPage('projects'); void act('active-project', 'set_active', { project_id: item.id }) } })), { label: 'Add project', icon: <FolderPlus size={15} />, separatorBefore: true, onSelect: () => void addProject() }, { label: 'All projects', icon: <HardDrive size={15} />, onSelect: () => setPage('projects') }]} /><ChevronRight size={15} /><strong>{pageTitle}</strong></div><div className="topbar-tools"><button type="button" className="topbar-command" onClick={() => setPaletteOpen(true)}><Search size={14} /> Quick search <kbd>{shortcutModifier}</kbd><kbd>K</kbd></button><button type="button" aria-label="Pending approvals" title="Pending approvals" onClick={() => setPage('changes')} className="icon-button"><Bell size={17} />{pendingCount > 0 && <i />}</button><span className="topbar-avatar">MC</span></div></header>
+    <main className="main"><header className="topbar"><div className="topbar-title"><DropdownMenu label={project?.name ?? 'Workspace'} icon={<Folder size={14} />} items={[...(snapshot?.projects ?? []).map(item => ({ label: item.name, icon: <Folder size={15} />, onSelect: () => { activateProject(item.id); setPage('code') } })), { label: 'Add project', icon: <FolderPlus size={15} />, separatorBefore: true, onSelect: () => void addProject() }, { label: 'All projects', icon: <HardDrive size={15} />, onSelect: () => setPage('projects') }]} /><ChevronRight size={15} /><strong>{pageTitle}</strong></div><div className="topbar-tools"><button type="button" className="topbar-command" onClick={() => setPaletteOpen(true)}><Search size={14} /> Quick search <kbd>{shortcutModifier}</kbd><kbd>K</kbd></button><button type="button" aria-label="Pending approvals" title="Pending approvals" onClick={() => setPage('changes')} className="icon-button"><Bell size={17} />{pendingCount > 0 && <i />}</button><span className="topbar-avatar">MC</span></div></header>
       <div className="content-scroll"><div className="content-width">{error && <div className="backend-error"><span>{error}</span><Button variant="ghost" onClick={() => void refresh()}>Retry</Button></div>}{loading && !snapshot ? <div className="loading-page"><LoaderCircle className="spin" size={26} /> Starting local backend…</div> : <AnimatePresence initial={false} mode="popLayout"><motion.div key={page} className="page" {...pageMotion}>{content}</motion.div></AnimatePresence>}</div></div>
     </main>
     <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} actions={paletteActions} />

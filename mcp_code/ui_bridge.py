@@ -87,7 +87,8 @@ class DesktopBridge:
                    for row in store.changes(limit=100)]
         tasks = store.tasks(limit=100)
         return {"version": __version__, "server": self.status(), "projects": projects,
-                "changes": changes, "tasks": tasks, "events": store.events(limit=40)}
+                "changes": changes, "tasks": tasks, "events": store.events(limit=40),
+                "summary": store.workspace_summary()}
 
     def dispatch(self, method: str, params: dict[str, Any] | None = None) -> Any:
         p = params or {}

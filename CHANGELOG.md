@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0 — Windows public alpha candidate
+
+- Unified desktop navigation around Home, Code, Projects, Activity and Settings. Existing file browsing, approvals, fixed tasks and connection diagnostics remain reachable through contextual actions.
+- Added an external AI Code workspace with real selected-project, MCP, tunnel, approval, task and recorded event state. It does not present a simulated chat or claim a remote ChatGPT connection.
+- Added real SQLite aggregates for project count, completed tasks, currently applied changes and seven days of recorded events on Home.
+- Corrected whole-row project hover and Activity timeline expansion in both themes, including the minimum window size.
+- Added a narrowly scoped Tauri action that opens `https://chatgpt.com/` in the system browser.
+- Kept local Bearer authentication, project scoping, permission gates, approvals and fixed task execution unchanged.
+
+The NSIS installer has been installed and checked locally; end-to-end external client and approval workflows still need review before publication. The older `0.2.0-dev` entry below was a development preview, not a public Tauri release; the desktop package uses `0.1.0` for the first public version without changing its application identifier or local data paths.
+
 ## 0.2.0-dev — Liquid preview
 
 - Added a React, TypeScript, Vite, Tailwind CSS, Motion, and Tauri 2 desktop interface while preserving the PySide6 app.
