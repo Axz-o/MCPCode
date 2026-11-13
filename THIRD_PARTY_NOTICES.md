@@ -1,5 +1,9 @@
 # Third-party source notices
 
+## Biome anti-slop
+
+The project-scoped skill in `.agents/skills/biome-anti-slop` and the vendored GritQL rules in `ui/tools/biome/anti-slop` come from [Norbert Bodziony's biome-anti-slop](https://github.com/NorbertBodziony/biome-anti-slop), commit `52a0a56d8b293b094a265efc2ffe050de31d4ecf` (version 0.4.0). License: MIT. The full license is included in both directories.
+
 ## Arc UI dropdown menu
 
 The files `ui/src/vendor/arc/dropdown-menu.tsx`, `ui/src/vendor/arc/dropdown-menu.module.css`, and `ui/src/vendor/lib/motion-tokens.ts` are the free Arc UI dropdown menu and motion presets, retrieved from the public Arc UI registry on 2026-11-11 and adapted through MCP Code's design tokens. Original component: https://uiarc.dev/components/dropdown-menu. License: MIT.

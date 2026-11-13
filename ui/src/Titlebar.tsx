@@ -38,17 +38,17 @@ export function Titlebar({ onError }: Props) {
 
   if (nativeMacTitlebar) return null
 
-  return <header className="window-titlebar" aria-label="MCP Code window">
+  return <header className="window-titlebar">
     <div className="window-drag-region" onMouseDown={drag}>
       <img src="/app-icon.png" alt="" draggable={false} />
       <strong>MCP Code</strong>
       <span className="window-titlebar-separator" />
       <span className="window-titlebar-context">Workspace</span>
     </div>
-    <div className="window-controls" aria-label="Window controls">
+    <section className="window-controls" aria-label="Window controls">
       <button type="button" aria-label="Minimize window" title="Minimize" onClick={() => run(appWindow.minimize())}><Minus size={15} strokeWidth={1.8} /></button>
       <button type="button" aria-label={maximized ? 'Restore window' : 'Maximize window'} title={maximized ? 'Restore' : 'Maximize'} onClick={() => void appWindow.toggleMaximize().then(update).catch(error => onError(String(error)))}>{maximized ? <Copy size={13} strokeWidth={1.7} /> : <Square size={12} strokeWidth={1.8} />}</button>
       <button type="button" className="window-close" aria-label="Close window" title="Close" onClick={() => run(appWindow.close())}><X size={16} strokeWidth={1.8} /></button>
-    </div>
+    </section>
   </header>
 }

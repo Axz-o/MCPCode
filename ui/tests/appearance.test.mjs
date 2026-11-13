@@ -38,3 +38,15 @@ test('custom accent validates hex and chooses readable foreground', () => {
   const invalid = { '1': { root: 'x', customAccent: 'red' } }
   assert.equal(getProjectAppearance({ id: 1, root: 'x' }, invalid, defaultAppearance).customAccent, undefined)
 })
+
+test('stored project appearance validates fields and keeps data keys inert', () => {
+  const entries = Object.create(null)
+  entries['1'] = { root: 'D:\\Work', color: 'neon', icon: 'code', customAccent: 12 }
+  entries['2'] = { root: 42, color: 'rose' }
+  Object.defineProperty(entries, '__proto__', { value: { root: 'D:\\Other', color: 'rose' }, enumerable: true })
+  const loaded = loadProjectAppearances(storage({ [projectAppearanceKey]: JSON.stringify(entries) }))
+  assert.deepEqual(loaded['1'], { root: 'D:\\Work', icon: 'code' })
+  assert.equal(Object.hasOwn(loaded, '2'), false)
+  assert.equal(Object.hasOwn(loaded, '__proto__'), true)
+  assert.equal(Object.getPrototypeOf(loaded), Object.prototype)
+})

@@ -1,5 +1,5 @@
 export const motionTiming = { quick: .16, standard: .24, reveal: .32 } as const
-export const motionEase = [0.22, 1, 0.36, 1] as [number, number, number, number]
+export const motionEase = [0.22, 1, 0.36, 1] satisfies [number, number, number, number]
 export const spring = { type: 'spring' as const, stiffness: 420, damping: 35, mass: 0.8 }
 export const gentle = { type: 'spring' as const, stiffness: 280, damping: 32, mass: 0.9 }
 export const modeSpring = { type: 'spring' as const, stiffness: 360, damping: 36, mass: 0.9 }

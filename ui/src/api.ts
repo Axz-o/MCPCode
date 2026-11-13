@@ -76,6 +76,15 @@ export interface TunnelStatus {
   logs: string[]
 }
 
-export function call<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+export type BackendValue = string | number | boolean | null | readonly BackendValue[] | { readonly [key: string]: BackendValue }
+export type BackendParams = { readonly [key: string]: BackendValue }
+
+export function addedProjectId(value: unknown): number | null {
+  if (value === null || typeof value !== 'object' || !('id' in value)) return null
+  const id = value.id
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null
+}
+
+export function call<T>(method: string, params: BackendParams = {}): Promise<T> {
   return invoke<T>('backend_call', { method, params })
 }

@@ -40,7 +40,7 @@ export function LiquidNavigation<Page extends string>({ items, active, onSelect,
         initial={reducedMotion ? false : { height: 0, opacity: 0 }}
         animate={{ height: 'auto', opacity: 1 }}
         exit={reducedMotion ? { opacity: 0, transition: noMotion } : { height: 0, opacity: 0 }}
-        transition={transition}><button
+        transition={transition}><button type="button"
         key={item.id}
         data-nav-id={item.id}
         className={`nav-item ${active === item.id ? 'active' : ''}`}

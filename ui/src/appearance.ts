@@ -39,24 +39,26 @@ const options = {
 export function loadAppearance(storage: Pick<Storage, 'getItem'> = localStorage): AppearanceSettings {
   const legacyTheme = storage.getItem('mcp-code.theme')
   const legacyMotion = storage.getItem('liquid.motionOff') === '1'
-  let saved: Record<string, unknown> = {}
+  let saved = new Map<string, unknown>()
   try {
     const raw = storage.getItem(appearanceKey)
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = parsed as Record<string, unknown>
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) saved = new Map(Object.entries(parsed))
     }
   } catch { /* Invalid local preferences fall back to safe defaults. */ }
   const result = { ...defaultAppearance }
-  for (const key of Object.keys(options) as (keyof typeof options)[]) {
-    const candidate = saved[key] ?? (key === 'theme' ? legacyTheme : undefined)
-    if (typeof candidate === 'string' && (options[key] as readonly string[]).includes(candidate)) {
+  for (const [key, choices] of Object.entries(options)) {
+    const candidate = saved.get(key) ?? (key === 'theme' ? legacyTheme : undefined)
+    if (typeof candidate === 'string' && new Set<string>(choices).has(candidate)) {
       // Each key is checked against its own finite option list before assignment.
       Object.assign(result, { [key]: candidate })
     }
   }
-  result.reducedMotion = typeof saved.reducedMotion === 'boolean' ? saved.reducedMotion : legacyMotion
-  result.botAvatar = typeof saved.botAvatar === 'boolean' ? saved.botAvatar : true
+  const reducedMotion = saved.get('reducedMotion')
+  const botAvatar = saved.get('botAvatar')
+  result.reducedMotion = typeof reducedMotion === 'boolean' ? reducedMotion : legacyMotion
+  result.botAvatar = typeof botAvatar === 'boolean' ? botAvatar : true
   return result
 }
 

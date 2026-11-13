@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { BotAvatarState } from 'bot-avatars'
 import { useReducedMotion } from 'motion/react'
 import { MicoAvatar } from './MicoAvatar'
+import { AnimatedSegmentedControl } from './AnimatedSegmentedControl'
 
 const states: { value: BotAvatarState; label: string }[] = [
   { value: 'default', label: 'Idle' },
@@ -22,9 +23,7 @@ export function MicoPlayground({ reducedMotion }: { reducedMotion: boolean }) {
     <div className="mico-playground-stage">
       <MicoAvatar state={state} size={160} reducedMotion={motionDisabled} label={`Mico playground: ${state}. Activate to jump.`} />
     </div>
-    <div className="mico-playground-states" role="group" aria-label="Mico animation state">
-      {states.map(option => <button key={option.value} type="button" aria-pressed={state === option.value} onClick={() => setState(option.value)}>{option.label}</button>)}
-    </div>
+    <AnimatedSegmentedControl label="Mico animation state" options={states} value={state} onChange={setState} reducedMotion={motionDisabled} className="mico-playground-states" />
     {motionDisabled && <p className="mico-playground-note">{reducedMotion ? 'Reduce motion is on. Turn it off above to test movement.' : 'System Reduce motion is on. Animations are paused to respect that setting.'}</p>}
   </section>
 }

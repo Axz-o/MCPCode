@@ -32,10 +32,23 @@ export function loadProjectAppearances(storage: Pick<Storage, 'getItem'> = local
     const raw = storage.getItem(projectAppearanceKey)
     const parsed: unknown = raw ? JSON.parse(raw) : {}
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
-    const entries = Object.entries(parsed as Record<string, unknown>).filter(([, value]) => {
-      return !!value && typeof value === 'object' && typeof (value as ProjectAppearanceOverride).root === 'string'
-    })
-    return Object.fromEntries(entries) as ProjectAppearances
+    const entries: [string, ProjectAppearanceOverride][] = []
+    for (const [id, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue
+      const fields = new Map<string, unknown>(Object.entries(value))
+      const root = fields.get('root')
+      if (typeof root !== 'string') continue
+      const color = projectColors.find(item => item.id === fields.get('color'))?.id
+      const icon = projectIcons.find(item => item.id === fields.get('icon'))?.id
+      const accent = fields.get('customAccent')
+      entries.push([id, {
+        root,
+        ...(color ? { color } : {}),
+        ...(icon ? { icon } : {}),
+        ...(typeof accent === 'string' ? { customAccent: accent } : {}),
+      }])
+    }
+    return Object.fromEntries(entries)
   } catch { return {} }
 }
 
@@ -46,7 +59,7 @@ export function saveProjectAppearances(value: ProjectAppearances, storage: Pick<
 export function getProjectAppearance(project: Project, overrides: ProjectAppearances, defaults: AppearanceSettings) {
   const saved = overrides[String(project.id)]
   const valid = saved?.root === project.root ? saved : undefined
-  const palette = projectColors.find(item => item.id === valid?.color) ?? projectColors.find(item => item.id === defaults.defaultProjectColor)!
+  const palette = projectColors.find(item => item.id === valid?.color) ?? projectColors.find(item => item.id === defaults.defaultProjectColor) ?? projectColors[0]
   const icon = projectIcons.find(item => item.id === valid?.icon)?.id ?? defaults.defaultProjectIcon
   const customAccent = valid?.customAccent && /^#[0-9a-fA-F]{6}$/.test(valid.customAccent) ? valid.customAccent : undefined
   return { palette, icon, customAccent }

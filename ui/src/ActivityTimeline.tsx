@@ -20,7 +20,7 @@ function eventStatus(event: Event, fallback: string) {
 }
 
 function dateText(value: string) {
-  const date = new Date(value.replace(' ', 'T') + 'Z')
+  const date = new Date(`${value.replace(' ', 'T')}Z`)
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
 }
 
