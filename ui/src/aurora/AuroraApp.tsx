@@ -118,26 +118,27 @@ export default function AuroraApp() {
         <div className="aurora-rail-foot" title="AX Labs">AX</div>
       </nav>
 
-      <WorkspaceSidebar
-        open={sidebarOpen} reduced={reduced} project={project} projects={projects} conversations={visibleConversations}
-        activeId={conversationId} query={query} onQuery={setQuery} onSelect={selectConversation}
-        onNew={newConversation} onProjectOpen={() => setProjectOpen(value => !value)}
-        onProjectSelect={selectProject} onSearchShortcut={() => setSidebarOpen(true)}
-      />
+      <div className="aurora-workspace">
+        <WorkspaceSidebar
+          open={sidebarOpen} reduced={reduced} project={project} projects={projects} conversations={visibleConversations}
+          activeId={conversationId} query={query} onQuery={setQuery} onSelect={selectConversation}
+          onNew={newConversation} onProjectOpen={() => setProjectOpen(value => !value)}
+          onProjectSelect={selectProject} onSearchShortcut={() => setSidebarOpen(true)}
+        />
 
-      <main className="aurora-main">
-        <header className="aurora-conversation-header">
-          <button type="button" className="aurora-header-sidebar" aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} onClick={() => setSidebarOpen(value => !value)}>
-            {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-          </button>
-          <div className="aurora-conversation-heading">
-            <h1>{conversation?.title ?? 'New conversation'}</h1>
-          </div>
-          <span className="aurora-sample-pill">{conversation?.messages.length ? 'Sample conversation' : 'Visual preview'}</span>
-          <button type="button" className="aurora-header-icon" aria-label="Open preview settings" title="Settings" onClick={() => { setSettingsOpen(true); setRail('settings') }}><Settings2 size={18} /></button>
-        </header>
-        <ConversationView key={conversationId} conversation={conversation} project={project} previewMessages={drafts[conversationId] ?? []} notice={notice} reduced={reduced} theme={theme} onSend={sendPreview} />
-      </main>
+        <main className="aurora-main">
+          <header className="aurora-conversation-header">
+            <button type="button" className="aurora-header-sidebar" aria-label={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'} onClick={() => setSidebarOpen(value => !value)}>
+              {sidebarOpen ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+            </button>
+            <div className="aurora-conversation-heading">
+              <h1>{conversation?.title ?? 'New conversation'}</h1>
+            </div>
+            <button type="button" className="aurora-header-icon" aria-label="Open preview settings" title="Settings" onClick={() => { setSettingsOpen(true); setRail('settings') }}><Settings2 size={18} /></button>
+          </header>
+          <ConversationView key={conversationId} conversation={conversation} project={project} previewMessages={drafts[conversationId] ?? []} notice={notice} reduced={reduced} theme={theme} onSend={sendPreview} onProjectOpen={() => setProjectOpen(true)} />
+        </main>
+      </div>
     </div>
 
     <AnimatePresence>

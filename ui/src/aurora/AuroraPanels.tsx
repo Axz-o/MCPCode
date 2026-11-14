@@ -50,7 +50,7 @@ export function WorkspaceSidebar({ open, reduced, project, projects, conversatio
         </button>)}
       </div>
 
-      <div className="aurora-sidebar-section-heading aurora-projects-heading"><h2>Folders</h2><span>{projects.length}</span></div>
+      <div className="aurora-sidebar-section-heading aurora-projects-heading"><h2>Folders</h2></div>
       <div className="aurora-folder-list">
         {projects.map(item => <button type="button" key={item.id} className="aurora-folder-row" aria-current={item.id === project.id ? 'true' : undefined} onClick={() => onProjectSelect(item.id)}>
           <ProjectIcon project={item} /><span>{item.name}</span>{item.id === project.id && <Check size={14} />}
@@ -59,8 +59,8 @@ export function WorkspaceSidebar({ open, reduced, project, projects, conversatio
     </div>
 
     <div className="aurora-agents">
-      <div className="aurora-sidebar-section-heading"><h2>Agents</h2><span>Preview</span></div>
-      <div className="aurora-agent-row"><MicoAvatar state="default" size={32} reducedMotion label="Mico preview avatar" /><span><strong>Mico</strong><small>Assistant</small></span><i /></div>
+      <div className="aurora-sidebar-section-heading"><h2>Agents</h2></div>
+      <div className="aurora-agent-row"><MicoAvatar state="default" size={32} reducedMotion={reduced} label="Mico preview avatar" /><span><strong>Mico</strong><small>Assistant</small></span><i /></div>
       <div className="aurora-agent-row"><span className="aurora-agent-secondary"><ScanSearch size={17} /></span><span><strong>Review</strong><small>Example agent</small></span></div>
     </div>
   </aside>

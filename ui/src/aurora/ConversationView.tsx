@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowUp, ChevronDown, FileCode2, Folder, Info, Paperclip, Sparkles } from 'lucide-react'
+import { ArrowUp, ChevronDown, FileCode2, Folder, Sparkles } from 'lucide-react'
 import { MicoAvatar } from '../MicoAvatar'
 import type { PreviewConversation, PreviewMessage, PreviewProject } from './sampleData'
 
@@ -33,38 +33,37 @@ function Message({ item, reduced }: { item: PreviewMessage; reduced: boolean }) 
   return <article className="aurora-message aurora-message-assistant"><MicoAssistant reduced={reduced} /><div className="aurora-message-content"><strong>Mico</strong><p>{item.text}</p><time>{item.time}</time></div></article>
 }
 
-function MessageComposer({ project, onSend }: { project: PreviewProject; onSend: (text: string) => void }) {
+function MessageComposer({ project, onSend, onProjectOpen }: { project: PreviewProject; onSend: (text: string) => void; onProjectOpen: () => void }) {
   const [text, setText] = useState('')
+  const [expanded, setExpanded] = useState(false)
   const textarea = useRef<HTMLTextAreaElement>(null)
   function submit() {
     const value = text.trim()
     if (!value) return
     onSend(value)
     setText('')
+    setExpanded(false)
     if (textarea.current) textarea.current.style.height = 'auto'
   }
   function resize() {
     if (!textarea.current) return
     textarea.current.style.height = 'auto'
     textarea.current.style.height = `${Math.min(textarea.current.scrollHeight, 136)}px`
+    setExpanded(textarea.current.scrollHeight > 34)
   }
   return <div className="aurora-composer-wrap">
-    <div className="aurora-composer" data-filled={Boolean(text.trim())}>
-      <textarea ref={textarea} aria-label="Preview message to Mico" placeholder="Message Mico about your project…" value={text} onChange={event => setText(event.target.value)} onInput={resize} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit() } }} rows={1} maxLength={6000} />
-      <div className="aurora-composer-toolbar">
-        <span className="aurora-composer-context"><Folder size={15} />{project.name}</span>
-        <span className="aurora-composer-shortcut">Enter to add · Shift+Enter for a new line</span>
-        <button type="button" className="aurora-composer-attach" aria-label="Attachments unavailable in visual preview" title="Attachments unavailable in preview" disabled><Paperclip size={17} /></button>
-        <button type="button" className="aurora-composer-send" aria-label="Add preview message" title="Add preview message" disabled={!text.trim()} onClick={submit}><ArrowUp size={18} /></button>
-      </div>
+    <div className="aurora-composer" data-filled={Boolean(text.trim())} data-expanded={expanded}>
+      <button type="button" className="aurora-composer-project" aria-label={`Choose folder, current folder ${project.name}`} title={`Folder: ${project.name}`} onClick={onProjectOpen}><Folder size={17} /></button>
+      <textarea ref={textarea} aria-label="Preview message to Mico" placeholder="Message Mico…" value={text} onChange={event => setText(event.target.value)} onInput={resize} onKeyDown={event => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); submit() } }} rows={1} maxLength={6000} />
+      <button type="button" className="aurora-composer-send" aria-label="Add preview message" title="Add to preview" disabled={!text.trim()} onClick={submit}><ArrowUp size={18} /></button>
     </div>
-    <span className="aurora-composer-disclosure"><Info size={13} /> Visual preview · messages stay in this window</span>
+    <div className="aurora-composer-foot">Local preview</div>
   </div>
 }
 
-export function ConversationView({ conversation, project, previewMessages, notice, reduced, theme, onSend }: {
+export function ConversationView({ conversation, project, previewMessages, notice, reduced, theme, onSend, onProjectOpen }: {
   conversation: PreviewConversation | null; project: PreviewProject; previewMessages: string[]; notice: string;
-  reduced: boolean; theme: 'dark' | 'light'; onSend: (text: string) => void
+  reduced: boolean; theme: 'dark' | 'light'; onSend: (text: string) => void; onProjectOpen: () => void
 }) {
   const end = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -73,7 +72,7 @@ export function ConversationView({ conversation, project, previewMessages, notic
   const empty = !conversation || (conversation.messages.length === 0 && previewMessages.length === 0)
   return <div className="aurora-conversation-view" data-theme={theme}>
     <section className="aurora-thread-scroll" aria-label="Sample conversation">
-      {empty ? <div className="aurora-empty"><MicoAvatar state="default" size={88} reducedMotion={reduced} label="Mico preview avatar" /><h2>Start a conversation</h2><p>Choose a folder and write what you want to work on.</p></div>
+      {empty ? <div className="aurora-empty"><MicoAvatar state="default" size={72} reducedMotion={reduced} label="Mico preview avatar" /><h2>Start a conversation</h2><p>Choose a folder and write a message.</p></div>
         : <div className="aurora-thread">
           <div className="aurora-date-divider"><span>Today</span></div>
           {conversation?.messages.map(item => <Message key={item.id} item={item} reduced={reduced} />)}
@@ -82,6 +81,6 @@ export function ConversationView({ conversation, project, previewMessages, notic
         </div>}
     </section>
     <AnimatePresence>{notice && <motion.div className="aurora-notice" role="status" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }}>{notice}</motion.div>}</AnimatePresence>
-    <MessageComposer project={project} onSend={onSend} />
+    <MessageComposer project={project} onSend={onSend} onProjectOpen={onProjectOpen} />
   </div>
 }

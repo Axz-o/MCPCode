@@ -24,7 +24,7 @@ The preview controls for searching, selecting folders and conversations, opening
 
 ## Design choices
 
-The OpenBot source was studied as a quality benchmark for a rail plus context sidebar plus conversation layout, compact rows, a stable bottom composer and restrained overlays. Aurora uses original React components and its own tokens. No OpenBot code or assets are included.
+The OpenBot source was studied as a quality benchmark for a rail plus context sidebar plus conversation layout, compact rows, a stable bottom composer and restrained overlays. Aurora uses original React components and its own tokens. No OpenBot code or assets are included. The workspace now sits inside a rounded inner window; the rail and titlebar remain in the outer shell. Sidebar and chat use neighboring surface tones instead of full-height divider lines, and the composer is a compact pill that expands for longer text.
 
 Inter Variable is loaded from the installed `@fontsource-variable/inter` package. Body text is 15px, main controls 14–15px, secondary text 13px, and headings 19–22px. The frame uses a 56px rail and 280px sidebar; the conversation keeps a readable maximum width. Colors use neutral surfaces and one quiet mint accent. Motion uses a spring-driven shared rail selection, short panel transitions and a controlled change-summary expansion; system and local reduced-motion preferences are respected.
 
