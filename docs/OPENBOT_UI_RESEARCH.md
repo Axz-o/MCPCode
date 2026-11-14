@@ -1,69 +1,37 @@
-# Głęboka Analiza Architektury UI OpenBot
-**Projekt referencyjny:** `nightly-labs/openbot` (PolyForm Noncommercial License)  
-**Cel:** Rebuild interfejsu desktopowego MCP Code (Tauri 2 + React) w oparciu o pryncypia projektowe i inżynieryjne OpenBot.
+# OpenBot jako punkt odniesienia dla Chat MCP Code
 
----
+Analiza lokalnego drzewa `openbot-main` z 14 listopada 2026 r. OpenBot jest objęty licencją PolyForm Noncommercial 1.0.0 (`openbot-main/LICENSE`). Nie kopiowano jego kodu ani zasobów do MCP Code. Poniższe obserwacje dotyczą źródła, a implementacja MCP Code pozostaje oryginalna w React i Tauri.
 
-## 1. Architektura Powłoki Okna (App Shell & Workspace)
+## Sprawdzone pliki źródłowe
 
-### 1.1 Układ Siatki (CSS Grid)
-W OpenBot (`src/renderer/src/WorkspaceShell.tsx` oraz `src/renderer/src/styles/app-shell.css`) zastosowano 3-kolumnowy układ siatki:
-- **Server Rail / Activity Bar:** Stała szerokość 64px (`--openbot-server-rail: 64px`).
-- **Sidebar (Panel boczny):** Elastyczny, domyślnie 280px (`LEFT_PANEL_DEFAULT = 280`, min: 128px, max: 400px, stan compact: 88px).
-- **Obszar Roboczy (Main Canvas):** `minmax(0, 1fr)` z dedykowanymi marginesami i hierarchią ramek (`.app-frame`).
+- `src/renderer/src/WorkspaceShell.tsx`, `WorkspaceFrame.tsx`, `layout-constants.ts`, `app-fonts.ts`
+- `src/renderer/src/features/sidebar/WorkspaceSidebar.tsx`
+- `src/renderer/src/features/conversation/WorkspaceConversation.tsx`, `ConversationComposer.tsx`, `ConversationThread.tsx`, `ConversationHeader.tsx`
+- `src/renderer/src/features/settings/SettingsModal.tsx`, `settings-modal.css`
+- `src/renderer/src/styles.css`, `styles/base.css`, `styles/app-shell.css`, `styles/transitions.css`
+- `packages/ui/src/features/sidebar/Sidebar.tsx`, `SidebarAgentRow.tsx`
+- `packages/ui/src/features/conversation/styles/composer.css`, `agent-chat-empty.css`
+- `packages/brand/src/tokens.css`
 
-### 1.2 Hierarchia Powierzchni (Surface Hierarchy)
-OpenBot buduje głębię nie przez ostre cienie, lecz subtelne poziomy jasności/kontrastu tła:
-- **Frame (`#090909` / `#0d0d0d`):** Najciemniejsza, zewnętrzna powłoka okna (window glass chrome).
-- **Sidebar (`#0f0f11` / `#1a1a1a`):** Pół-matowa nawigacja boczna.
-- **Canvas (`#111113` / `#161618`):** Właściwy obszar konwersacji.
-- **Surface (`#1a1a1d` / `#212121`):** Karty, pływający kompozytor wiadomości, okna modalne.
-- **Surface Raised (`#202024` / `#242424`):** Wyniesione menu, popover, badge modeli.
+## Ustalenia ze źródła
 
----
+- `styles.css` importuje `@fontsource-variable/inter` oraz wariant kursywy. Domyślny stos w `packages/brand/src/tokens.css` zaczyna się od `Inter Variable`, po nim następują fonty systemowe. `app-fonts.ts` pozwala aplikacji wybrać inny font z zachowaniem tego stosu jako fallback.
+- Skala tekstu ma **sześć** kroków: 12, 13, 14, 16, 18 i 24 px, z przypisanymi wysokościami linii 16, 18, 20, 22, 24 i 30 px. Dodatkowy rozmiar display to 32/38 px. Wagi: 400, 500, 600, 700. Ciasny tracking: -0.1 px, normalny: 0.
+- Skala odstępów obejmuje 2, 4, 6, 8, 12, 16, 24, 32 px. Wysokości kontrolek to 24, 28, 32, 36, 40 px. Promienie i kolory są osobnymi tokenami zależnymi od powierzchni i motywu.
+- `WorkspaceFrame` używa CSS Grid z panelem bocznym o domyślnej szerokości 280 px (zakres 128–400 px), kolumną resizera i obszarem rozmowy `minmax(0, 1fr)`. Opcjonalny server rail dodaje kolejną kolumnę 64 px. `WorkspaceShell` dostarcza stan oraz panele, sam nie definiuje tej siatki.
+- Kompozytor, wątek i nagłówek są oddzielnymi komponentami. Stany paneli i widoczność kontrolek wynikają z rzeczywistego kontekstu rozmowy. Style pustego wątku i kompozytora dopasowują zawartość do dostępnej szerokości, z odrębnymi stanami focus i kompaktowym wariantem.
+- Sidebar i ustawienia mają lokalne stany hover, aktywności i focus; animacje są oszczędne i sprzężone ze zmianami stanu.
 
-## 2. System Tokenów i Typografia
+## Oryginalna adaptacja w MCP Code
 
-Zbadano `packages/brand/src/tokens.css` oraz `packages/brand/src/tokens-light.css`:
+- Jeden ekran Chat z własnym logo, projektami, Mico, historią wiadomości, ustawieniami i lokalnymi zgodami. Nie przeniesiono raila, systemu agentów ani kodu SolidJS z OpenBot.
+- `design-tokens.css` dostarcza Inter Variable z pakietu `@fontsource-variable/inter` (OFL), spójną skalę 12–24 px i neutralne powierzchnie. WebView2 w uruchomionej aplikacji potwierdził załadowanie fontu.
+- `ChatApp.tsx` i `chat.css` implementują oryginalny układ React/Tauri, w tym wiersze projektów, kompozytor, menu działań i panele ustawień. Połączenie OpenAI oraz stan MCP pochodzą z rzeczywistego backendu.
+- Dodatkowe efekty pochodzą z pakietów MIT `border-beam` 1.4.1, `thinking-orbs` 0.3.2 i `liquid-gooey` 0.2.2. Beam i Orb uruchamiają się tylko przy prawdziwej operacji Chat przekraczającej odpowiednio 3 i 2 sekundy. Gooey dotyczy jednego menu projektu. Preferencja ograniczenia ruchu wyłącza dekoracyjną animację.
 
-### 2.1 Skala Tekstu (OpenBot calibrated)
-- `xs`: 11px (`0.6875rem`) — etykiety metadanych, znaczniki czasu.
-- `sm`: 12px (`0.75rem`) — etykiety pomocnicze, opisy projektów.
-- `md`: 13px / 14px (`0.8125rem` / `0.875rem`) — główny tekst interfejsu (body).
-- `lg`: 16px (`1rem`) — nagłówki sekcji, tytuły kart.
-- `xl`: 18px (`1.125rem`) — tytuły paneli bocznych i dialogów.
-- `2xl`: 24px (`1.5rem`) — nagłówek ekranu powitalnego (Welcome Hero).
+## Kontrola wizualna
 
-### 2.2 Mikro-typografia i Tracking
-- Zmniejszony tracking dla większych nagłówków: `-0.03em` do `-0.015em`.
-- Płynny tracking dla etykiet kapitalikami (`tracking-caps`): `0.06em` do `0.1em`.
-- Font podstawowy: `Inter Variable`, renderowany z wygładzaniem subpikselowym (`-webkit-font-smoothing: antialiased`).
-
-### 2.3 Kontrolki i Promienie (Radii & Controls)
-- Wysokości kontrolek: xs=24px, sm=28px, md=32px, lg=36px, xl=40px.
-- Promienie zaokrągleń: karty 14px, modal 16px, bańki czatu 20px, badge pill 999px.
-
----
-
-## 3. Kluczowe Wzorce Interakcji OpenBot
-
-### 3.1 Sidebar Mark Animation (Znacznik Selekcji Projektu)
-Zamiast agresywnego podświetlenia całego tła wiersza, OpenBot stosuje precyzyjny wskaźnik boczny (`3px width`):
-- Stan spoczynku: wysokość `0px`.
-- Hover: animacja wysokości do `12px`.
-- Selekcja (`selected` / `active`): wysokość rozwijana sprężynowo (`--ease-spring: cubic-bezier(0.23, 1, 0.32, 1)`) do `24px`.
-
-### 3.2 Zintegrowany Kompozytor Wiadomości (Embedded Composer)
-- W stanie pustym (Empty Welcome State) kompozytor nie wisi odizolowany na dole ekranu, lecz tworzy spójną „wyspę powitalną” (Welcome Island) z maskotką Mico.
-- W momencie pojawienia się historii rozmowy, kompozytor naturalnie dokuje na dole widoku z precyzyjnymi przejściami focus/blur.
-
-### 3.3 Status Połączenia i Bezpieczeństwo
-- Jawne i uczciwe prezentowanie stanu API (brak fałszywych wskaźników AI).
-- Oddzielenie uprawnień projektu (read/edit/run) z wymogiem lokalnej akceptacji (Local Approval Model).
-
----
-
-## 4. Adaptacja w MCP Code (Tauri 2 + React)
-
-1. **Przeniesienie SolidJS -> React 19:** Zastąpienie prymitywów reaktywnych czystymi hookami `useCallback` i `useMemo` oraz `motion/react` (Framer Motion) dla przejść sprężynowych.
-2. **Kompilacja i Dystrybucja:** Wdrożenie wyczyszczonego arkusza `design-tokens.css` oraz `chat.css` z zachowaniem natywnego backendu Tauri oraz Python MCP sidecara.
+- `chat-production-dark.png` i `chat-production-light.png`: uruchomiony produkcyjny EXE Tauri, WebView2 1440×900.
+- `chat-production-light-menu.png`: otwarte menu działań projektu w produkcyjnym EXE.
+- `chat-tauri-compact-light.png`: uruchomiona aplikacja Tauri z emulowanym viewportem 980×680; brak poziomego overflow.
+- Produkcyjny WebView2 potwierdził `document.fonts.check('14px Inter Variable') === true` oraz poprawne odpowiedzi `chat_status` i `snapshot` przez Tauri IPC. Bez klucza OpenAI nie było rzeczywistej odpowiedzi modelu, więc efektów Beam i Orb podczas generowania nie przedstawiono jako zweryfikowanych wizualnie.

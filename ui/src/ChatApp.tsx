@@ -3,6 +3,9 @@ import { open } from '@tauri-apps/plugin-dialog'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { BorderBeam } from 'border-beam'
+import { ThinkingOrb } from 'thinking-orbs'
+import { Liquid } from 'liquid-gooey'
 import {
   ArrowUp, Check, ChevronDown, CircleAlert, FilePenLine,
   FolderPlus, KeyRound, Minus, MoreHorizontal, PanelLeftClose,
@@ -86,6 +89,36 @@ function ChatTitlebar({ name, sidebar, onSidebar }: { name: string; sidebar: boo
   )
 }
 
+function ProjectActions({ theme, reduced, onEdit, onPermissions }: {
+  theme: 'light' | 'dark'; reduced: boolean; onEdit: () => void; onPermissions: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => {
+      if (!(event.target instanceof Node) || !root.current?.contains(event.target)) setOpen(false)
+    }
+    const onEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('pointerdown', outside)
+    document.addEventListener('keydown', onEscape)
+    return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', onEscape) }
+  }, [open])
+  return <div className="chat-project-actions" ref={root}>
+    <Liquid blur={reduced ? 0 : 5} contrast={18} fill={theme === 'dark' ? '#242428' : '#e6e7e7'} className="chat-liquid-group">
+      <Liquid.Item className="chat-liquid-item" x={open ? 39 : 0} transition={reduced ? { duration: 0 } : 'smooth'}>
+        <button type="button" className="chat-liquid-button" aria-label="Edit project" title="Edit project" aria-hidden={!open} tabIndex={open ? 0 : -1} onClick={() => { setOpen(false); onEdit() }}><FilePenLine size={15} /></button>
+      </Liquid.Item>
+      <Liquid.Item className="chat-liquid-item" x={open ? 78 : 0} transition={reduced ? { duration: 0 } : 'smooth'}>
+        <button type="button" className="chat-liquid-button" aria-label="Project permissions" title="Project permissions" aria-hidden={!open} tabIndex={open ? 0 : -1} onClick={() => { setOpen(false); onPermissions() }}><ShieldCheck size={15} /></button>
+      </Liquid.Item>
+      <Liquid.Item className="chat-liquid-item">
+        <button type="button" className="chat-liquid-button" aria-label="Project actions" aria-expanded={open} title="Project actions" onClick={() => setOpen(value => !value)}><MoreHorizontal size={18} /></button>
+      </Liquid.Item>
+    </Liquid>
+  </div>
+}
+
 // ── Main App ──────────────────────────────────────────────────────────────
 
 function App() {
@@ -98,6 +131,8 @@ function App() {
   const [draft, setDraft] = useState('')
   const [keyDraft, setKeyDraft] = useState('')
   const [busy, setBusy] = useState(false)
+  const [orbActive, setOrbActive] = useState(false)
+  const [beamActive, setBeamActive] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [settings, setSettings] = useState<SettingsTab | null>(null)
   const [editingProject, setEditingProject] = useState(false)
@@ -171,6 +206,12 @@ function App() {
   }, [projectId])
 
   useEffect(() => { activeProjectRef.current = projectId }, [projectId])
+  useEffect(() => {
+    if (!busy) return
+    const orb = window.setTimeout(() => setOrbActive(true), 2000)
+    const beam = window.setTimeout(() => setBeamActive(true), 3000)
+    return () => { window.clearTimeout(orb); window.clearTimeout(beam) }
+  }, [busy])
 
   useEffect(() => {
     if (!projectId) return
@@ -201,8 +242,9 @@ function App() {
     document.documentElement.dataset.accent = appearance.accent
     document.documentElement.dataset.density = appearance.density
     document.documentElement.dataset.typeSize = appearance.typeSize
+    document.documentElement.dataset.reducedMotion = reduced ? 'true' : 'false'
     document.documentElement.style.colorScheme = theme
-  }, [theme, appearance])
+  }, [theme, appearance, reduced])
 
   // Auto-grow textarea
   function handleTextareaInput(e: React.FormEvent<HTMLTextAreaElement>) {
@@ -244,13 +286,13 @@ function App() {
     setError(null)
     try {
       const exchange = await call<ChatMessage[]>('chat_send', { project_id: project.id, text })
-      if (activeProjectRef.current === project.id) setMessages(current => [...current, ...exchange])
-      setDraft('')
-      if (textareaRef.current) {
-        textareaRef.current.style.height = 'auto'
+      if (activeProjectRef.current === project.id) {
+        setMessages(current => [...current, ...exchange])
+        setDraft('')
+        if (textareaRef.current) textareaRef.current.style.height = 'auto'
       }
     } catch (cause) { setError(String(cause)) }
-    finally { setBusy(false) }
+    finally { setBusy(false); setOrbActive(false); setBeamActive(false) }
   }
 
   async function connectKey() {
@@ -322,7 +364,6 @@ function App() {
             </div>
             <div className="chat-sidebar-brand-text">
               <strong>MCP Code</strong>
-              <small>Workspace</small>
             </div>
           </div>
 
@@ -398,15 +439,10 @@ function App() {
               </button>
               <div>
                 <strong>{project?.name ?? 'Choose a project'}</strong>
-                <span>{project ? 'Conversation in this workspace' : 'Add a local folder to begin'}</span>
               </div>
               {project && (
-                <button
-                  type="button"
-                  className="chat-icon-button"
-                  aria-label="Edit project"
-                  title="Edit project"
-                  onClick={() => {
+                <ProjectActions key={project.id} theme={theme} reduced={reduced} onPermissions={() => setSettings('permissions')}
+                  onEdit={() => {
                     const current = getProjectAppearance(project, projectAppearances, appearance)
                     setProjectNameDraft(project.name)
                     setProjectIconDraft(current.icon)
@@ -414,9 +450,7 @@ function App() {
                     setProjectColorChanged(false)
                     setEditingProject(true)
                   }}
-                >
-                  <MoreHorizontal size={18} />
-                </button>
+                />
               )}
             </div>
             <div className="chat-header-actions">
@@ -464,7 +498,7 @@ function App() {
           )}
 
           {/* Transcript */}
-          <div className="chat-transcript" aria-label="Conversation history">
+          <div className="chat-transcript" role="region" aria-label="Conversation history">
             <div className="chat-transcript-inner">
 
               {/* Empty states */}
@@ -492,6 +526,7 @@ function App() {
                   <h1>What shall we work on?</h1>
                   <p>Ask about {project.name}. This chat can discuss your code; it does not read or edit files automatically.</p>
                   <div className="chat-welcome-island">
+                    <BorderBeam className="chat-composer-beam" size="line" colorVariant="mono" strength={0.35} active={beamActive && busy && !reduced} theme={theme}>
                     <div className="chat-composer">
                       <textarea
                         ref={textareaRef}
@@ -530,16 +565,24 @@ function App() {
                         )}
                         <button
                           type="button"
-                          aria-label={!chatStatus?.configured ? 'Connect API key' : busy ? 'Stop' : 'Send message'}
-                          disabled={!chatStatus?.configured ? false : (!draft.trim() && !busy)}
+                          className="chat-composer-send"
+                          aria-label={!chatStatus?.configured ? 'Connect API key' : busy ? 'Generating response' : 'Send message'}
+                          disabled={busy || (chatStatus?.configured ? !draft.trim() : false)}
                           onClick={() => {
                             if (!chatStatus?.configured) setSettings('connections')
                             else void send()
                           }}
                         >
-                          {!chatStatus?.configured ? <KeyRound size={14} /> : busy ? <Square size={14} /> : <ArrowUp size={16} />}
+                          {!chatStatus?.configured ? <KeyRound size={14} /> : <ArrowUp size={16} />}
                         </button>
                       </div>
+                    </div>
+                    </BorderBeam>
+                    <div className="chat-welcome-activity" role="status" aria-live="polite">
+                      {busy && <>
+                        {orbActive && !reduced && <span className="chat-thinking-orb" aria-hidden="true"><ThinkingOrb state="working" size={20} theme={theme} paused={!busy} /></span>}
+                        <span>Mico is responding</span>
+                      </>}
                     </div>
                   </div>
                 </div>
@@ -570,9 +613,10 @@ function App() {
                       <div className="chat-message-avatar">
                         <MicoAvatar state="working" size={28} reducedMotion={reduced} label="Mico is thinking" />
                       </div>
-                      <div className="chat-thinking-dots">
-                        <span /><span /><span />
-                      </div>
+                      {orbActive && !reduced
+                        ? <span className="chat-thinking-orb" aria-hidden="true"><ThinkingOrb state="working" size={20} theme={theme} paused={!busy} /></span>
+                        : <span className="chat-thinking-dots" aria-hidden="true"><span /><span /><span /></span>}
+                      <span className="chat-thinking-label">Mico is responding</span>
                     </div>                  )}
                 </div>
               )}
@@ -677,6 +721,7 @@ function App() {
           {/* Bottom Composer — only visible when there are messages */}
           {messages.length > 0 && (
             <div className="chat-composer-area">
+              <BorderBeam className="chat-composer-beam" size="line" colorVariant="mono" strength={0.35} active={beamActive && busy && !reduced} theme={theme}>
               <div className="chat-composer">
                 <textarea
                   ref={textareaRef}
@@ -715,17 +760,19 @@ function App() {
                   )}
                   <button
                     type="button"
-                    aria-label={!chatStatus?.configured ? 'Connect API key' : busy ? 'Stop' : 'Send message'}
-                    disabled={!project ? true : !chatStatus?.configured ? false : (!draft.trim() && !busy)}
+                    className="chat-composer-send"
+                    aria-label={!chatStatus?.configured ? 'Connect API key' : busy ? 'Generating response' : 'Send message'}
+                    disabled={!project || busy || (chatStatus?.configured ? !draft.trim() : false)}
                     onClick={() => {
                       if (!chatStatus?.configured) setSettings('connections')
                       else void send()
                     }}
                   >
-                    {!chatStatus?.configured ? <KeyRound size={14} /> : busy ? <Square size={14} /> : <ArrowUp size={16} />}
+                    {!chatStatus?.configured ? <KeyRound size={14} /> : <ArrowUp size={16} />}
                   </button>
                 </div>
               </div>
+              </BorderBeam>
               <p className="chat-composer-note">
                 Only your messages and the project name are sent to OpenAI. File access and task execution stay under local controls.
               </p>
@@ -757,7 +804,6 @@ function App() {
             >
               <div className="chat-settings-head">
                 <div>
-                  <span>MCP Code</span>
                   <h2>Settings</h2>
                 </div>
                 <button type="button" aria-label="Close settings" onClick={() => setSettings(null)}>
@@ -784,7 +830,7 @@ function App() {
                   <>
                     <section className="chat-settings-section">
                       <h3>OpenAI API</h3>
-                      <p>Chat uses {chatStatus?.model ?? 'GPT-4o mini'} through the OpenAI Responses API. An API key is required; ChatGPT sign-in and the MCP tunnel do not supply one.</p>
+                      <p>Chat uses {chatStatus?.model ?? 'the configured model'} through the OpenAI Responses API. An API key is required; ChatGPT sign-in and the MCP tunnel do not supply one.</p>
                       <div className={`chat-connection-state ${chatStatus?.configured ? 'connected' : ''}`}>
                         <span className="chat-health-dot" />
                         {chatStatus?.configured ? 'API key configured for this session' : 'No API key configured'}
