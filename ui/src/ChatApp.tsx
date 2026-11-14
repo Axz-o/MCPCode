@@ -24,8 +24,9 @@ type ChatStatus = { provider: string; model: string; configured: boolean }
 type AvailableTask = { key: string; command: string[]; requires_local_approval: boolean }
 type SettingsTab = 'connections' | 'permissions' | 'appearance'
 
-const windowHandle = getCurrentWindow()
-const mac = /Mac/.test(navigator.platform)
+const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+const windowHandle = isTauri ? getCurrentWindow() : null
+const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform)
 
 // ── Utility ───────────────────────────────────────────────────────────────
 
@@ -38,7 +39,9 @@ function formatTime(value: string) {
 
 function ChatTitlebar({ name, sidebar, onSidebar }: { name: string; sidebar: boolean; onSidebar: () => void }) {
   const [maximized, setMaximized] = useState(false)
-  useEffect(() => { if (!mac) void windowHandle.isMaximized().then(setMaximized) }, [])
+  useEffect(() => {
+    if (!mac && windowHandle) void windowHandle.isMaximized().then(setMaximized).catch(() => {})
+  }, [])
   if (mac) return null
   return (
     <div className="chat-titlebar">
@@ -55,9 +58,9 @@ function ChatTitlebar({ name, sidebar, onSidebar }: { name: string; sidebar: boo
         className="chat-drag"
         aria-label="Drag window"
         onMouseDown={event => {
-          if (event.buttons !== 1) return
-          if (event.detail === 2) void windowHandle.toggleMaximize().then(() => windowHandle.isMaximized().then(setMaximized))
-          else void windowHandle.startDragging()
+          if (!windowHandle || event.buttons !== 1) return
+          if (event.detail === 2) void windowHandle.toggleMaximize().then(() => windowHandle.isMaximized().then(setMaximized)).catch(() => {})
+          else void windowHandle.startDragging().catch(() => {})
         }}
       >
         <span>MCP Code</span>
@@ -65,17 +68,17 @@ function ChatTitlebar({ name, sidebar, onSidebar }: { name: string; sidebar: boo
         <span>{name}</span>
       </button>
       <div className="chat-window-controls">
-        <button type="button" aria-label="Minimize" onClick={() => void windowHandle.minimize()}>
+        <button type="button" aria-label="Minimize" onClick={() => void windowHandle?.minimize().catch(() => {})}>
           <Minus size={14} />
         </button>
         <button
           type="button"
           aria-label={maximized ? 'Restore' : 'Maximize'}
-          onClick={() => void windowHandle.toggleMaximize().then(() => windowHandle.isMaximized().then(setMaximized))}
+          onClick={() => void windowHandle?.toggleMaximize().then(() => windowHandle.isMaximized().then(setMaximized)).catch(() => {})}
         >
           <Square size={11} />
         </button>
-        <button type="button" aria-label="Close" onClick={() => void windowHandle.close()}>
+        <button type="button" aria-label="Close" onClick={() => void windowHandle?.close().catch(() => {})}>
           <X size={15} />
         </button>
       </div>
@@ -488,11 +491,57 @@ function App() {
                   </div>
                   <h1>What shall we work on?</h1>
                   <p>Ask about {project.name}. This chat can discuss your code; it does not read or edit files automatically.</p>
-                  {!chatStatus?.configured && (
-                    <button type="button" className="chat-primary" onClick={() => setSettings('connections')}>
-                      <KeyRound size={16} /> Connect OpenAI API
-                    </button>
-                  )}
+                  <div className="chat-welcome-island">
+                    <div className="chat-composer">
+                      <textarea
+                        ref={textareaRef}
+                        aria-label="Message to Mico"
+                        placeholder={
+                          !chatStatus?.configured
+                            ? 'Connect OpenAI API in Settings to message Mico…'
+                            : `Ask Mico about ${project.name}…`
+                        }
+                        value={draft}
+                        onChange={event => setDraft(event.target.value)}
+                        onInput={handleTextareaInput}
+                        onKeyDown={event => {
+                          if (event.key === 'Enter' && !event.shiftKey) {
+                            event.preventDefault()
+                            if (chatStatus?.configured) void send()
+                            else setSettings('connections')
+                          }
+                        }}
+                        disabled={busy}
+                        rows={1}
+                        maxLength={6000}
+                      />
+                      <div className="chat-composer-bottom">
+                        {!chatStatus?.configured ? (
+                          <button
+                            type="button"
+                            className="chat-composer-connect-link"
+                            onClick={() => setSettings('connections')}
+                          >
+                            <KeyRound size={13} />
+                            <span>Connect OpenAI API key</span>
+                          </button>
+                        ) : (
+                          <span>Enter to send · Shift+Enter for new line</span>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={!chatStatus?.configured ? 'Connect API key' : busy ? 'Stop' : 'Send message'}
+                          disabled={!chatStatus?.configured ? false : (!draft.trim() && !busy)}
+                          onClick={() => {
+                            if (!chatStatus?.configured) setSettings('connections')
+                            else void send()
+                          }}
+                        >
+                          {!chatStatus?.configured ? <KeyRound size={14} /> : busy ? <Square size={14} /> : <ArrowUp size={16} />}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
               ) : (
                 /* Messages */
@@ -518,17 +567,18 @@ function App() {
                   ))}
                   {busy && (
                     <div className="chat-thinking">
-                      <div className="mico-wrap" data-state="working">
-                        <MicoAvatar state="working" size={34} reducedMotion={reduced} label="Mico is thinking" />
+                      <div className="chat-message-avatar">
+                        <MicoAvatar state="working" size={28} reducedMotion={reduced} label="Mico is thinking" />
                       </div>
-                      <span>Mico is thinking…</span>
-                    </div>
-                  )}
+                      <div className="chat-thinking-dots">
+                        <span /><span /><span />
+                      </div>
+                    </div>                  )}
                 </div>
               )}
 
-              {/* Work feed */}
-              {project && (pendingCount > 0 || runningTasks.length > 0 || projectChanges.some(item => item.status === 'approved')) && (
+              {/* Work feed — only shown in transcript when messages exist; in empty state, accessed via header or settings */}
+              {project && messages.length > 0 && (pendingCount > 0 || runningTasks.length > 0 || projectChanges.some(item => item.status === 'approved')) && (
                 <section className="chat-work-feed" aria-label="Project work">
                   <div className="chat-work-feed-heading">
                     <strong>Project work</strong>
@@ -616,8 +666,7 @@ function App() {
                         <strong>{change.path}</strong>
                         <small>Approved {change.kind}</small>
                       </div>
-                    </div>
-                  ))}
+                    </div>                  ))}
                 </section>
               )}
 
@@ -625,46 +674,63 @@ function App() {
             </div>
           </div>
 
-          {/* Composer */}
-          <div className="chat-composer-area">
-            <div className="chat-composer">
-              <textarea
-                ref={textareaRef}
-                aria-label="Message to Mico"
-                placeholder={
-                  !project ? 'Choose a project first'
-                  : !chatStatus?.configured ? 'Connect OpenAI API to start chatting'
-                  : `Ask Mico about ${project.name}…`
-                }
-                value={draft}
-                onChange={event => setDraft(event.target.value)}
-                onInput={handleTextareaInput}
-                onKeyDown={event => {
-                  if (event.key === 'Enter' && !event.shiftKey) {
-                    event.preventDefault()
-                    void send()
+          {/* Bottom Composer — only visible when there are messages */}
+          {messages.length > 0 && (
+            <div className="chat-composer-area">
+              <div className="chat-composer">
+                <textarea
+                  ref={textareaRef}
+                  aria-label="Message to Mico"
+                  placeholder={
+                    !project ? 'Choose a project first'
+                    : !chatStatus?.configured ? 'Connect OpenAI API in Settings to message Mico…'
+                    : `Ask Mico about ${project.name}…`
                   }
-                }}
-                disabled={!project || !chatStatus?.configured || busy}
-                rows={1}
-                maxLength={6000}
-              />
-              <div className="chat-composer-bottom">
-                <span>{project ? 'Enter to send · Shift+Enter for new line' : 'Local projects stay on your device'}</span>
-                <button
-                  type="button"
-                  aria-label={busy ? 'Stop' : 'Send message'}
-                  disabled={!project || !chatStatus?.configured || (!draft.trim() && !busy)}
-                  onClick={() => void send()}
-                >
-                  {busy ? <Square size={14} /> : <ArrowUp size={16} />}
-                </button>
+                  value={draft}
+                  onChange={event => setDraft(event.target.value)}
+                  onInput={handleTextareaInput}
+                  onKeyDown={event => {
+                    if (event.key === 'Enter' && !event.shiftKey) {
+                      event.preventDefault()
+                      if (!chatStatus?.configured) setSettings('connections')
+                      else void send()
+                    }
+                  }}
+                  disabled={!project || busy}
+                  rows={1}
+                  maxLength={6000}
+                />
+                <div className="chat-composer-bottom">
+                  {!chatStatus?.configured ? (
+                    <button
+                      type="button"
+                      className="chat-composer-connect-link"
+                      onClick={() => setSettings('connections')}
+                    >
+                      <KeyRound size={13} />
+                      <span>Connect OpenAI API key</span>
+                    </button>
+                  ) : (
+                    <span>{project ? 'Enter to send · Shift+Enter for new line' : 'Local projects stay on your device'}</span>
+                  )}
+                  <button
+                    type="button"
+                    aria-label={!chatStatus?.configured ? 'Connect API key' : busy ? 'Stop' : 'Send message'}
+                    disabled={!project ? true : !chatStatus?.configured ? false : (!draft.trim() && !busy)}
+                    onClick={() => {
+                      if (!chatStatus?.configured) setSettings('connections')
+                      else void send()
+                    }}
+                  >
+                    {!chatStatus?.configured ? <KeyRound size={14} /> : busy ? <Square size={14} /> : <ArrowUp size={16} />}
+                  </button>
+                </div>
               </div>
+              <p className="chat-composer-note">
+                Only your messages and the project name are sent to OpenAI. File access and task execution stay under local controls.
+              </p>
             </div>
-            <p className="chat-composer-note">
-              Only your messages and the project name are sent to OpenAI. File access and task execution stay under local controls.
-            </p>
-          </div>
+          )}
         </main>
       </div>
 
