@@ -11,6 +11,7 @@ from typing import Any
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from .mico_widget import MICO_WIDGET_HTML, MICO_WIDGET_URI
 from .service import Service
 from .store import default_db
 from .tasks import TaskRunner, detect
@@ -102,28 +103,28 @@ def create_server(service: Service | None = None, *, host="127.0.0.1", port=8765
         return service.metadata(project_id, path)
 
     @mcp.tool(structured_output=True, description="Propose a new UTF-8 file. A local user must review the diff and approve.", annotations=write)
-    def create_file(project_id: int, path: str, content: str) -> dict[str, Any]:
-        return service.stage(project_id, "create", path, content)
+    def create_file(project_id: int, path: str, content: str, command_id: str | None = None) -> dict[str, Any]:
+        return service.stage(project_id, "create", path, content, command_id=command_id)
 
     @mcp.tool(structured_output=True, description="Propose replacing a UTF-8 file. A local user must approve; concurrent edits cause a conflict.", annotations=write)
-    def write_file(project_id: int, path: str, content: str) -> dict[str, Any]:
-        return service.stage(project_id, "write", path, content)
+    def write_file(project_id: int, path: str, content: str, command_id: str | None = None) -> dict[str, Any]:
+        return service.stage(project_id, "write", path, content, command_id=command_id)
 
     @mcp.tool(structured_output=True, description="Propose an exact, unique text replacement in a file. A local user must approve.", annotations=write)
-    def apply_patch(project_id: int, path: str, old_text: str, new_text: str) -> dict[str, Any]:
-        return service.stage(project_id, "patch", path, new_text, old_text=old_text)
+    def apply_patch(project_id: int, path: str, old_text: str, new_text: str, command_id: str | None = None) -> dict[str, Any]:
+        return service.stage(project_id, "patch", path, new_text, old_text=old_text, command_id=command_id)
 
     @mcp.tool(structured_output=True, description="Propose deleting one file. Directories and project roots cannot be deleted. Local approval required.", annotations=destructive)
-    def delete_file(project_id: int, path: str) -> dict[str, Any]:
-        return service.stage(project_id, "delete", path)
+    def delete_file(project_id: int, path: str, command_id: str | None = None) -> dict[str, Any]:
+        return service.stage(project_id, "delete", path, command_id=command_id)
 
     @mcp.tool(structured_output=True, description="Propose renaming one file within a project. Local approval required.", annotations=write)
-    def rename_file(project_id: int, path: str, destination: str) -> dict[str, Any]:
-        return service.stage(project_id, "rename", path, destination=destination)
+    def rename_file(project_id: int, path: str, destination: str, command_id: str | None = None) -> dict[str, Any]:
+        return service.stage(project_id, "rename", path, destination=destination, command_id=command_id)
 
     @mcp.tool(structured_output=True, description="Propose a single directory creation. Parent directory must exist. Local approval required.", annotations=write)
-    def create_directory(project_id: int, path: str) -> dict[str, Any]:
-        return service.stage(project_id, "mkdir", path)
+    def create_directory(project_id: int, path: str, command_id: str | None = None) -> dict[str, Any]:
+        return service.stage(project_id, "mkdir", path, command_id=command_id)
 
     @mcp.tool(structured_output=True, description="Read the diff for a staged or approved change.", annotations=read)
     def get_file_diff(change_id: int) -> dict[str, Any]:
@@ -168,6 +169,65 @@ def create_server(service: Service | None = None, *, host="127.0.0.1", port=8765
     @mcp.tool(structured_output=True, description="Read bounded unstaged Git diff without executing arbitrary shell commands.", annotations=read)
     def get_git_diff(project_id: int) -> dict[str, Any]:
         return service.git(project_id, diff=True)
+
+    @mcp.resource(
+        MICO_WIDGET_URI,
+        name="Połącz z Mico",
+        description="Widżet MCP Apps łączący zwykłą rozmowę ChatGPT z desktopowym MCP Code.",
+        mime_type="text/html;profile=mcp-app",
+    )
+    def mico_bridge_widget() -> str:
+        return MICO_WIDGET_HTML
+
+    @mcp.tool(
+        structured_output=True,
+        description="Open the 'Połącz z Mico' MCP Apps widget to pair this ChatGPT conversation with desktop MCP Code.",
+        annotations=read,
+        meta={"ui": {"resourceUri": MICO_WIDGET_URI}, "openai/outputTemplate": MICO_WIDGET_URI},
+    )
+    def connect_mico_widget() -> dict[str, Any]:
+        return {
+            "widget_uri": MICO_WIDGET_URI,
+            "title": "Połącz z Mico",
+            "instructions": "Wpisz w widżecie jednorazowy kod parowania wygenerowany w desktopowym MCP Code.",
+        }
+
+    @mcp.tool(
+        structured_output=True,
+        description="Pair the 'Połącz z Mico' widget with desktop MCP Code using a one-time pairing code.",
+        annotations=write,
+        meta={"ui": {"visibility": ["model", "app"]}},
+    )
+    def pair_mico_widget(code: str, conversation_label: str = "") -> dict[str, Any]:
+        return service.store.pair_mico_widget(code, conversation_label)
+
+    @mcp.tool(
+        structured_output=True,
+        description="Fetch and atomically claim the next queued Mico command for this paired widget.",
+        annotations=read,
+        meta={"ui": {"visibility": ["model", "app"]}},
+    )
+    def poll_mico_command(bridge_token: str) -> dict[str, Any]:
+        cmd = service.store.claim_next_mico_command(bridge_token)
+        return {"command": cmd}
+
+    @mcp.tool(
+        structured_output=True,
+        description="Report widget ui/message delivery status (waiting, awaiting_confirmation, completed, failed) back to desktop Mico.",
+        annotations=read,
+        meta={"ui": {"visibility": ["model", "app"]}},
+    )
+    def report_mico_command_status(bridge_token: str, command_id: str, status: str, detail: str = "") -> dict[str, Any]:
+        return service.store.update_mico_command_status(bridge_token, command_id, status, detail)
+
+    @mcp.tool(
+        structured_output=True,
+        description="Submit the final reply for a desktop Mico command so it appears under that command in desktop Mico.",
+        annotations=write,
+        meta={"ui": {"visibility": ["model", "app"]}},
+    )
+    def submit_mico_reply(command_id: str, text: str) -> dict[str, Any]:
+        return service.store.submit_mico_reply(command_id, text)
 
     return mcp, BearerGuard(mcp.streamable_http_app(), token or local_token()), runner
 

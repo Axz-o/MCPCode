@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import sqlite3
 import threading
 from datetime import datetime, timedelta
@@ -50,13 +51,44 @@ class Store:
                     id INTEGER PRIMARY KEY, project_id INTEGER NOT NULL,
                     role TEXT NOT NULL CHECK(role IN ('user','assistant')),
                     content TEXT NOT NULL, model TEXT,
+                    command_id TEXT,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS mico_pairings (
+                    id INTEGER PRIMARY KEY,
+                    project_id INTEGER NOT NULL,
+                    code TEXT NOT NULL UNIQUE,
+                    session_token TEXT UNIQUE,
+                    conversation_label TEXT,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    paired_at TEXT,
+                    last_seen_at TEXT,
+                    FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
+                );
+                CREATE TABLE IF NOT EXISTS mico_commands (
+                    id TEXT PRIMARY KEY,
+                    project_id INTEGER NOT NULL,
+                    pairing_id INTEGER,
+                    text TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'queued',
+                    widget_detail TEXT,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    dispatched_at TEXT,
+                    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     FOREIGN KEY(project_id) REFERENCES projects(id) ON DELETE CASCADE
                 );
             """)
             columns = {row[1] for row in db.execute("PRAGMA table_info(projects)")}
             if "python_interpreter" not in columns:
                 db.execute("ALTER TABLE projects ADD COLUMN python_interpreter TEXT")
+            change_cols = {row[1] for row in db.execute("PRAGMA table_info(changes)")}
+            if "command_id" not in change_cols:
+                db.execute("ALTER TABLE changes ADD COLUMN command_id TEXT")
+            chat_cols = {row[1] for row in db.execute("PRAGMA table_info(chat_messages)")}
+            if "command_id" not in chat_cols:
+                db.execute("ALTER TABLE chat_messages ADD COLUMN command_id TEXT")
 
     def connect(self):
         db = sqlite3.connect(self.path, timeout=15)
@@ -87,6 +119,8 @@ class Store:
 
     def remove_project(self, project_id: int):
         with self.lock, self.connect() as db:
+            db.execute("DELETE FROM mico_commands WHERE project_id=?", (project_id,))
+            db.execute("DELETE FROM mico_pairings WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM chat_messages WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM changes WHERE project_id=?", (project_id,))
             db.execute("DELETE FROM tasks WHERE project_id=?", (project_id,))
@@ -106,7 +140,7 @@ class Store:
     def chat_messages(self, project_id: int, limit: int = 100):
         self.project(project_id)
         with self.connect() as db:
-            rows = db.execute("SELECT id,project_id,role,content,model,created_at FROM chat_messages WHERE project_id=? ORDER BY id DESC LIMIT ?", (project_id, min(max(limit, 1), 100)))
+            rows = db.execute("SELECT id,project_id,role,content,model,command_id,created_at FROM chat_messages WHERE project_id=? ORDER BY id DESC LIMIT ?", (project_id, min(max(limit, 1), 100)))
             return [dict(row) for row in reversed(rows.fetchall())]
 
     def add_chat_exchange(self, project_id: int, user_text: str, assistant_text: str, model: str):
@@ -138,11 +172,12 @@ class Store:
             db.execute("UPDATE projects SET python_interpreter=? WHERE id=?", (path, project_id))
 
     def new_change(self, project_id: int, kind: str, path: str, destination: str | None,
-                   before: bytes | None, before_hash: str | None, after_text: str | None) -> int:
+                   before: bytes | None, before_hash: str | None, after_text: str | None,
+                   command_id: str | None = None) -> int:
         with self.lock, self.connect() as db:
             cur = db.execute("""INSERT INTO changes
-                (project_id,kind,path,destination,before,before_hash,after_text)
-                VALUES(?,?,?,?,?,?,?)""", (project_id, kind, path, destination, before, before_hash, after_text))
+                (project_id,kind,path,destination,before,before_hash,after_text,command_id)
+                VALUES(?,?,?,?,?,?,?,?)""", (project_id, kind, path, destination, before, before_hash, after_text, command_id))
             return cur.lastrowid
 
     def change(self, change_id: int):
@@ -193,6 +228,11 @@ class Store:
         """Aggregate real local records without relying on the snapshot's display limits."""
         today = datetime.now().astimezone().date()
         days = [(today - timedelta(days=offset)).isoformat() for offset in range(6, -1, -1)]
+        # Full-year calendar aligned to Monday-start weeks (53 weeks = 371 days up to today)
+        start_of_this_week = today - timedelta(days=today.weekday())
+        calendar_start = start_of_this_week - timedelta(weeks=52)
+        total_cal_days = (today - calendar_start).days + 1
+        calendar_dates = [(calendar_start + timedelta(days=offset)).isoformat() for offset in range(total_cal_days)]
         with self.connect() as db:
             project_count = db.execute("SELECT COUNT(*) FROM projects").fetchone()[0]
             task_counts = db.execute("""SELECT
@@ -203,14 +243,248 @@ class Store:
                 COUNT(*) FILTER (WHERE status='approved'),
                 COUNT(*) FILTER (WHERE status='pending')
                 FROM changes""").fetchone()
+            messages_sent = db.execute("SELECT COUNT(*) FROM chat_messages WHERE role='user'").fetchone()[0]
             event_counts = {row[0]: row[1] for row in db.execute("""SELECT date(created_at, 'localtime'), COUNT(*)
                 FROM events WHERE created_at >= datetime('now', '-8 days')
                 GROUP BY date(created_at, 'localtime')""")}
+            calendar_counts: dict[str, int] = {}
+            for query in (
+                """SELECT date(created_at, 'localtime'), COUNT(*) FROM chat_messages
+                   WHERE role='user' AND created_at >= datetime('now', '-375 days')
+                   GROUP BY date(created_at, 'localtime')""",
+                """SELECT date(COALESCE(decided_at, created_at), 'localtime'), COUNT(*) FROM changes
+                   WHERE status='approved' AND COALESCE(decided_at, created_at) >= datetime('now', '-375 days')
+                   GROUP BY date(COALESCE(decided_at, created_at), 'localtime')""",
+                """SELECT date(created_at, 'localtime'), COUNT(*) FROM events
+                   WHERE created_at >= datetime('now', '-375 days')
+                   GROUP BY date(created_at, 'localtime')""",
+            ):
+                for day_key, count in db.execute(query):
+                    if day_key:
+                        calendar_counts[day_key] = calendar_counts.get(day_key, 0) + int(count)
+            active_days = sum(1 for d in calendar_dates if calendar_counts.get(d, 0) > 0)
         return {
             "projects": project_count,
             "completed_tasks": task_counts[0],
             "pending_tasks": task_counts[1],
             "applied_changes": change_counts[0],
             "pending_changes": change_counts[1],
+            "messages_sent": messages_sent,
+            "active_days": active_days,
             "activity_days": [{"date": day, "count": event_counts.get(day, 0)} for day in days],
+            "calendar_days": [{"date": day, "count": calendar_counts.get(day, 0)} for day in calendar_dates],
         }
+
+    def create_mico_pairing(self, project_id: int) -> dict:
+        self.project(project_id)
+        code = f"MICO-{secrets.token_hex(2).upper()}"
+        with self.lock, self.connect() as db:
+            db.execute("DELETE FROM mico_pairings WHERE project_id=? AND status='pending'", (project_id,))
+            cur = db.execute(
+                "INSERT INTO mico_pairings(project_id,code,status) VALUES(?,?,?)",
+                (project_id, code, "pending"),
+            )
+            row = db.execute(
+                "SELECT id,project_id,code,status,conversation_label,created_at,paired_at,last_seen_at FROM mico_pairings WHERE id=?",
+                (cur.lastrowid,),
+            ).fetchone()
+            return dict(row)
+
+    def pair_mico_widget(self, code: str, conversation_label: str = "") -> dict:
+        clean_code = code.strip().upper()
+        if not clean_code:
+            raise ValueError("Podaj jednorazowy kod parowania.")
+        label = conversation_label.strip()[:120] or None
+        token = secrets.token_urlsafe(24)
+        with self.lock, self.connect() as db:
+            row = db.execute("SELECT * FROM mico_pairings WHERE code=?", (clean_code,)).fetchone()
+            if not row:
+                raise ValueError("Nieprawidłowy kod parowania.")
+            if row["status"] != "pending":
+                raise ValueError("Ten jednorazowy kod został już wykorzystany lub wygasł.")
+            db.execute(
+                "UPDATE mico_pairings SET status='revoked' WHERE project_id=? AND status='paired'",
+                (row["project_id"],),
+            )
+            db.execute(
+                """UPDATE mico_pairings
+                   SET status='paired', session_token=?, conversation_label=?, paired_at=CURRENT_TIMESTAMP, last_seen_at=CURRENT_TIMESTAMP
+                   WHERE id=?""",
+                (token, label, row["id"]),
+            )
+            proj = db.execute("SELECT id,name FROM projects WHERE id=?", (row["project_id"],)).fetchone()
+            return {
+                "pairing_id": row["id"],
+                "bridge_token": token,
+                "project_id": proj["id"],
+                "project_name": proj["name"],
+                "conversation_label": label,
+            }
+
+    def pairing_by_token(self, bridge_token: str) -> dict:
+        token = bridge_token.strip()
+        if not token:
+            raise PermissionError("Brak tokenu połączenia widżetu Mico.")
+        with self.lock, self.connect() as db:
+            row = db.execute("SELECT * FROM mico_pairings WHERE session_token=? AND status='paired'", (token,)).fetchone()
+            if not row:
+                raise PermissionError("Połączenie widżetu wygasło lub zostało rozłączone. Wygeneruj nowy kod w Mico.")
+            db.execute("UPDATE mico_pairings SET last_seen_at=CURRENT_TIMESTAMP WHERE id=?", (row["id"],))
+            return dict(row)
+
+    def active_pairing_for_project(self, project_id: int) -> dict | None:
+        self.project(project_id)
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT id,project_id,code,status,conversation_label,created_at,paired_at,last_seen_at
+                   FROM mico_pairings WHERE project_id=? AND status IN ('paired','pending')
+                   ORDER BY CASE status WHEN 'paired' THEN 0 ELSE 1 END, id DESC LIMIT 1""",
+                (project_id,),
+            ).fetchone()
+            return dict(row) if row else None
+
+    def revoke_mico_pairing(self, project_id: int) -> None:
+        self.project(project_id)
+        with self.lock, self.connect() as db:
+            db.execute("UPDATE mico_pairings SET status='revoked' WHERE project_id=? AND status IN ('paired','pending')", (project_id,))
+
+    def enqueue_mico_command(self, project_id: int, text: str) -> dict:
+        clean = text.strip()
+        if not clean or len(clean) > 6000:
+            raise ValueError("Polecenie musi mieć 1–6000 znaków.")
+        self.project(project_id)
+        cmd_id = f"cmd_{secrets.token_hex(8)}"
+        with self.lock, self.connect() as db:
+            pairing = db.execute(
+                "SELECT id FROM mico_pairings WHERE project_id=? AND status='paired' ORDER BY id DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
+            pairing_id = pairing["id"] if pairing else None
+            db.execute(
+                "INSERT INTO mico_commands(id,project_id,pairing_id,text,status) VALUES(?,?,?,?,?)",
+                (cmd_id, project_id, pairing_id, clean, "queued"),
+            )
+            db.execute(
+                "INSERT INTO chat_messages(project_id,role,content,model,command_id) VALUES(?,?,?,?,?)",
+                (project_id, "user", clean, "chatgpt-bridge", cmd_id),
+            )
+            row = db.execute("SELECT * FROM mico_commands WHERE id=?", (cmd_id,)).fetchone()
+            msg = db.execute(
+                "SELECT id,project_id,role,content,model,command_id,created_at FROM chat_messages WHERE command_id=? ORDER BY id DESC LIMIT 1",
+                (cmd_id,),
+            ).fetchone()
+            return {"command": dict(row), "message": dict(msg)}
+
+    def claim_next_mico_command(self, bridge_token: str) -> dict | None:
+        pairing = self.pairing_by_token(bridge_token)
+        with self.lock, self.connect() as db:
+            row = db.execute(
+                "SELECT * FROM mico_commands WHERE project_id=? AND status='queued' ORDER BY created_at ASC, rowid ASC LIMIT 1",
+                (pairing["project_id"],),
+            ).fetchone()
+            if not row:
+                return None
+            db.execute(
+                "UPDATE mico_commands SET status='dispatched', pairing_id=?, dispatched_at=CURRENT_TIMESTAMP, updated_at=CURRENT_TIMESTAMP WHERE id=? AND status='queued'",
+                (pairing["id"], row["id"]),
+            )
+            return {"command_id": row["id"], "project_id": row["project_id"], "text": row["text"]}
+
+    def update_mico_command_status(self, bridge_token: str, command_id: str, status: str, detail: str = "") -> dict:
+        allowed = {"waiting", "awaiting_confirmation", "completed", "failed"}
+        if status not in allowed:
+            raise ValueError("Unsupported command status")
+        pairing = self.pairing_by_token(bridge_token)
+        with self.lock, self.connect() as db:
+            row = db.execute("SELECT * FROM mico_commands WHERE id=? AND project_id=?", (command_id, pairing["project_id"])).fetchone()
+            if not row:
+                raise KeyError("Unknown Mico command")
+            # Never allow a late 'waiting'/'awaiting_confirmation' update to overwrite 'completed'.
+            if row["status"] == "completed" and status != "completed":
+                return dict(row)
+            db.execute(
+                "UPDATE mico_commands SET status=?, widget_detail=?, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (status, detail.strip()[:500] or None, command_id),
+            )
+            updated = db.execute("SELECT * FROM mico_commands WHERE id=?", (command_id,)).fetchone()
+            return dict(updated)
+
+    def latest_active_command_id(self, project_id: int) -> str | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT id FROM mico_commands WHERE project_id=? AND status IN ('waiting','dispatched') ORDER BY updated_at DESC, rowid DESC LIMIT 1",
+                (project_id,),
+            ).fetchone()
+            return row["id"] if row else None
+
+    def list_mico_commands(self, project_id: int, limit: int = 50) -> list[dict]:
+        self.project(project_id)
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT * FROM mico_commands WHERE project_id=? ORDER BY rowid DESC LIMIT ?",
+                (project_id, min(max(limit, 1), 100)),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def submit_mico_reply(self, command_id: str, text: str) -> dict:
+        cmd_id = command_id.strip()
+        clean_text = text.strip()
+        if not cmd_id:
+            raise ValueError("Brak identyfikatora polecenia (command_id).")
+        if not clean_text or len(clean_text) > 20_000:
+            raise ValueError("Treść odpowiedzi musi mieć 1–20000 znaków.")
+        with self.lock, self.connect() as db:
+            cmd = db.execute("SELECT * FROM mico_commands WHERE id=?", (cmd_id,)).fetchone()
+            if not cmd:
+                raise KeyError("Nieznane polecenie Mico.")
+            project_id = cmd["project_id"]
+            if not db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+                raise KeyError("Nieznany projekt dla tego polecenia.")
+            pairing_id = cmd["pairing_id"]
+            if pairing_id is not None:
+                pairing = db.execute(
+                    "SELECT id FROM mico_pairings WHERE id=? AND project_id=? AND status='paired'",
+                    (pairing_id, project_id),
+                ).fetchone()
+            else:
+                pairing = db.execute(
+                    "SELECT id FROM mico_pairings WHERE project_id=? AND status='paired' ORDER BY id DESC LIMIT 1",
+                    (project_id,),
+                ).fetchone()
+            if not pairing:
+                raise PermissionError("Polecenie nie należy do aktywnie sparowanej rozmowy dla tego projektu.")
+
+            existing = db.execute(
+                "SELECT id FROM chat_messages WHERE project_id=? AND role='assistant' AND command_id=? LIMIT 1",
+                (project_id, cmd_id),
+            ).fetchone()
+            if existing:
+                db.execute(
+                    "UPDATE mico_commands SET status='completed', updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (cmd_id,),
+                )
+                return {
+                    "ok": True,
+                    "command_id": cmd_id,
+                    "project_id": project_id,
+                    "status": "completed",
+                    "duplicate": True,
+                    "message_id": existing["id"],
+                }
+
+            cur = db.execute(
+                "INSERT INTO chat_messages(project_id,role,content,model,command_id) VALUES(?,?,?,?,?)",
+                (project_id, "assistant", clean_text, "chatgpt-bridge", cmd_id),
+            )
+            db.execute(
+                "UPDATE mico_commands SET status='completed', widget_detail=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (cmd_id,),
+            )
+            return {
+                "ok": True,
+                "command_id": cmd_id,
+                "project_id": project_id,
+                "status": "completed",
+                "duplicate": False,
+                "message_id": cur.lastrowid,
+            }

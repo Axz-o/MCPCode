@@ -152,7 +152,8 @@ class Service:
         return {"items": items, "truncated": len(items) >= cap}
 
     def stage(self, project_id: int, kind: str, path: str, content: str | None = None,
-              destination: str | None = None, old_text: str | None = None) -> dict:
+              destination: str | None = None, old_text: str | None = None,
+              command_id: str | None = None) -> dict:
         if kind not in {"create", "write", "patch", "delete", "rename", "mkdir"}:
             raise PolicyError("Invalid change kind")
         permission = "can_delete" if kind == "delete" else "can_edit"
@@ -189,9 +190,10 @@ class Service:
                 parent = (dest or target).parent
                 if not parent.is_dir():
                     raise PolicyError("Parent directory must exist")
-            change_id = self.store.new_change(project_id, kind, path, destination, before, digest(before), content)
+            effective_cmd_id = command_id or self.store.latest_active_command_id(project_id)
+            change_id = self.store.new_change(project_id, kind, path, destination, before, digest(before), content, command_id=effective_cmd_id)
             self.store.event(project_id, "change_pending", f"{change_id}: {kind} {path}")
-            return {"change_id": change_id, "status": "pending_local_approval", "diff": self.diff(change_id)}
+            return {"change_id": change_id, "command_id": effective_cmd_id, "status": "pending_local_approval", "diff": self.diff(change_id)}
 
     def request_rollback(self, change_id: int):
         original = self.store.change(change_id)

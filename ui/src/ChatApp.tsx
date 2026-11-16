@@ -457,6 +457,14 @@ function App() {
               <button
                 type="button"
                 className="chat-model-button"
+                onClick={() => { window.location.search = '' }}
+                aria-label="Return to Aurora UI"
+              >
+                <span>Aurora UI</span>
+              </button>
+              <button
+                type="button"
+                className="chat-model-button"
                 onClick={() => setSettings('connections')}
                 aria-label="AI model and connection"
               >

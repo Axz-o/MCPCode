@@ -57,5 +57,9 @@ docs/liquid-ui-2-home-dark.png
 docs/liquid-ui-2-home-review.png
 docs/home-preview-details.png
 
-# Local noncommercial design reference (never bundle or commit)
+# Local tooling and temporary artifacts
+.tmp-alpha-install-test/
+.agents/
+skills-lock.json
+website/
 openbot-main/

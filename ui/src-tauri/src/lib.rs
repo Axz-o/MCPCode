@@ -4,7 +4,7 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 mod tunnel;
-use tunnel::{TunnelConfig, TunnelManager, TunnelState, TunnelStatus};
+use tunnel::{TunnelConfig, TunnelDiagnoseResult, TunnelManager, TunnelState, TunnelStatus};
 
 struct BridgeProcess {
     child: Child,
@@ -120,10 +120,26 @@ async fn tunnel_stop(state: tauri::State<'_, TunnelState>) -> Result<TunnelStatu
 }
 
 #[tauri::command]
-async fn tunnel_diagnose(state: tauri::State<'_, TunnelState>) -> Result<String, String> {
+async fn tunnel_diagnose(state: tauri::State<'_, TunnelState>) -> Result<TunnelDiagnoseResult, String> {
     let shared = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || shared.lock().map_err(|_| "Tunnel lock poisoned".to_string())?.diagnose())
         .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn tunnel_set_key(state: tauri::State<'_, TunnelState>, key: String) -> Result<TunnelStatus, String> {
+    let shared = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        shared.lock().map_err(|_| "Tunnel lock poisoned".to_string())?.set_credential(key)
+    }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn tunnel_clear_key(state: tauri::State<'_, TunnelState>) -> Result<TunnelStatus, String> {
+    let shared = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        shared.lock().map_err(|_| "Tunnel lock poisoned".to_string())?.clear_credential()
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -132,7 +148,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(BridgeState::default())
-        .invoke_handler(tauri::generate_handler![backend_call, tunnel_status, tunnel_save, tunnel_start, tunnel_stop, tunnel_diagnose])
+        .invoke_handler(tauri::generate_handler![backend_call, tunnel_status, tunnel_save, tunnel_start, tunnel_stop, tunnel_diagnose, tunnel_set_key, tunnel_clear_key])
         .setup(|app| {
             let manager = TunnelManager::load(app.handle()).map_err(std::io::Error::other)?;
             let config = manager.config.clone();

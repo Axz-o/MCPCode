@@ -24,3 +24,4 @@ tauri = { version = "2.12.5", features = [] }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-opener = "2.5"
 wait-timeout = "0.2"
+serde_yml = "0.0.13"

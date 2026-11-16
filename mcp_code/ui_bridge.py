@@ -1,6 +1,7 @@
 """Private JSON-line desktop bridge. Never bind a management HTTP port."""
 from __future__ import annotations
 
+import difflib
 import json
 import socket
 import sys
@@ -82,11 +83,37 @@ class DesktopBridge:
         self.server_error = None
         return self.status()
 
+    @staticmethod
+    def _change_line_stats(row: dict[str, Any]) -> tuple[int, int]:
+        kind = row.get("kind")
+        if kind in {"mkdir", "rename", "rollback"}:
+            return 0, 0
+        before_raw = row.get("before") or b""
+        before_lines = before_raw.decode("utf-8", errors="replace").splitlines()
+        after_lines = [] if kind == "delete" else (row.get("after_text") or "").splitlines()
+        matcher = difflib.SequenceMatcher(a=before_lines, b=after_lines, autojunk=False)
+        added = 0
+        removed = 0
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "replace":
+                removed += i2 - i1
+                added += j2 - j1
+            elif tag == "delete":
+                removed += i2 - i1
+            elif tag == "insert":
+                added += j2 - j1
+        return added, removed
+
     def snapshot(self) -> dict[str, Any]:
         store = self.service.store
         projects = store.list_projects()
-        changes = [{k: row[k] for k in ("id", "project_id", "kind", "path", "destination", "status", "created_at", "decided_at")}
-                   for row in store.changes(limit=100)]
+        changes = []
+        for row in store.changes(limit=100):
+            added, removed = self._change_line_stats(row)
+            item = {k: row[k] for k in ("id", "project_id", "kind", "path", "destination", "status", "command_id", "created_at", "decided_at")}
+            item["added_lines"] = added
+            item["removed_lines"] = removed
+            changes.append(item)
         tasks = store.tasks(limit=100)
         return {"version": __version__, "server": self.status(), "projects": projects,
                 "changes": changes, "tasks": tasks, "events": store.events(limit=40),
@@ -108,9 +135,15 @@ class DesktopBridge:
             "rename_project": lambda project_id, name: store.rename_project(project_id, name),
             "chat_status": self.chat.status,
             "chat_set_key": self.chat.set_key,
+            "chat_verify_key": self.chat.verify_key,
             "chat_clear_key": self.chat.clear_key,
+            "chat_set_selection": self.chat.set_selection,
             "chat_history": self.chat.history,
             "chat_send": self.chat.send,
+            "mico_bridge_status": self._mico_bridge_status,
+            "mico_create_pairing": store.create_mico_pairing,
+            "mico_revoke_pairing": store.revoke_mico_pairing,
+            "mico_enqueue_command": store.enqueue_mico_command,
             "set_permissions": self._set_permissions,
             "set_interpreter": self._set_interpreter,
             "list_files": service.list_files,
@@ -135,6 +168,12 @@ class DesktopBridge:
         if action is None:
             raise ValueError("Unsupported desktop method")
         return action(**p)
+
+    def _mico_bridge_status(self, project_id: int) -> dict[str, Any]:
+        return {
+            "pairing": self.service.store.active_pairing_for_project(project_id),
+            "commands": self.service.store.list_mico_commands(project_id),
+        }
 
     def _set_permissions(self, project_id: int, permissions: dict[str, bool]) -> None:
         self.service.store.project(project_id)
