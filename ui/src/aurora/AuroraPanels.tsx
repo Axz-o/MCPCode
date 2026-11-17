@@ -669,6 +669,7 @@ export function HelpPopover({
   updateInfo,
   checkingUpdate,
   onCheckUpdate,
+  onReplayIntro,
   onClose,
 }: {
   version: string
@@ -676,6 +677,7 @@ export function HelpPopover({
   updateInfo: AppUpdateInfo | null
   checkingUpdate: boolean
   onCheckUpdate: () => void
+  onReplayIntro: () => void
   onClose: () => void
 }) {
   const [copied, setCopied] = useState(false)
@@ -748,6 +750,17 @@ export function HelpPopover({
         )}
 
         <div className="aurora-rail-sheet-foot">
+          <button
+            type="button"
+            className="aurora-popover-action"
+            onClick={() => {
+              onClose()
+              onReplayIntro()
+            }}
+          >
+            <RefreshCw size={14} />
+            <span>Replay introduction</span>
+          </button>
           <button type="button" className="aurora-popover-action" onClick={copyVersion}>
             {copied ? <Check size={14} /> : <Copy size={14} />}
             <span>{copied ? `Copied v${version}` : 'Copy version'}</span>

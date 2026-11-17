@@ -3,7 +3,7 @@ import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import {
   ArrowLeft, ArrowRight, CircleHelp, FolderKanban, MessageCircle,
   Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
@@ -18,7 +18,12 @@ import {
 } from './AuroraPanels'
 import { ConversationView } from './ConversationView'
 import { AuroraTooltipLayer } from './AuroraTooltip'
+import { OnboardingFlow } from './OnboardingFlow'
 import { ProjectContextMenu, type ProjectMenuState } from './ProjectContextMenu'
+import {
+  hasSavedProfile, loadLocalProfile, loadOnboardingState, profileInitials,
+  saveLocalProfile, saveOnboardingState, type LocalProfile
+} from './profile'
 import {
   readApprovedChanges, readMessages, readPendingChanges, readProjects, readWorkspaceMeta,
   type AuroraMessage, type AuroraProject, type AuroraWorkspaceMeta,
@@ -94,6 +99,12 @@ export default function AuroraApp() {
   const [rail, setRail] = useState<RailSection>('chats')
   const [projectOpen, setProjectOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [profile, setProfile] = useState<LocalProfile>(loadLocalProfile)
+  const [showOnboarding, setShowOnboarding] = useState(
+    () => !loadOnboardingState()?.completed && !hasSavedProfile()
+  )
+  const [replayingIntro, setReplayingIntro] = useState(false)
+  const [welcomeName, setWelcomeName] = useState<string | null>(null)
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
 
@@ -182,6 +193,10 @@ export default function AuroraApp() {
       if (seq !== refreshSeqRef.current) return
       const currentTarget = activeProjectIdRef.current
       const list = Array.isArray(nextSnapshot.projects) ? nextSnapshot.projects : []
+      if (!replayingIntro && list.length > 0 && !loadOnboardingState()?.completed) {
+        saveOnboardingState(false)
+        setShowOnboarding(false)
+      }
       const resolvedId =
         currentTarget !== null && list.some(item => item.id === currentTarget)
           ? currentTarget
@@ -766,8 +781,35 @@ export default function AuroraApp() {
     inspectorOpen ? 'aurora-workspace-with-inspector' : '',
   ].filter(Boolean).join(' ')
 
+  function handleCompleteOnboarding(nextProfile: LocalProfile) {
+    const saved = saveLocalProfile(nextProfile)
+    setProfile(saved)
+    saveOnboardingState(false)
+    setReplayingIntro(false)
+    setShowOnboarding(false)
+    setWelcomeName(saved.name)
+    setRail('chats')
+  }
+
+  function handleSkipOnboarding() {
+    const saved = saveLocalProfile(loadLocalProfile())
+    setProfile(saved)
+    saveOnboardingState(true)
+    setReplayingIntro(false)
+    setShowOnboarding(false)
+    setWelcomeName(null)
+    setRail('chats')
+  }
+
+  function handleReplayIntro() {
+    setReplayingIntro(true)
+    setWelcomeName(null)
+    setShowOnboarding(true)
+  }
+
   return (
-    <div className="aurora" data-theme={theme} data-reduced={reduced ? 'true' : 'false'}>
+    <LayoutGroup>
+      <div className="aurora" data-theme={theme} data-reduced={reduced ? 'true' : 'false'}>
       <div className="aurora-chrome">
         <div className="aurora-chrome-left">
           <div className="aurora-chrome-brand">
@@ -913,7 +955,22 @@ export default function AuroraApp() {
                     transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }}
                   />
                 )}
-                <UserRound size={19} strokeWidth={1.75} />
+                {!showOnboarding ? (
+                  <motion.span
+                    layoutId={reduced ? undefined : 'onboarding-profile-avatar'}
+                    className="aurora-rail-profile-avatar"
+                    style={{ background: profile.color }}
+                    transition={
+                      reduced
+                        ? { duration: 0.15 }
+                        : { type: 'spring', duration: 0.55, bounce: 0.16 }
+                    }
+                  >
+                    {profileInitials(profile.name)}
+                  </motion.span>
+                ) : (
+                  <UserRound size={19} strokeWidth={1.75} />
+                )}
                 <span className="aurora-rail-status-dot" data-online={chatStatus?.configured || meta.serverState === 'running' ? 'true' : 'false'} />
               </button>
             </div>
@@ -1114,6 +1171,7 @@ export default function AuroraApp() {
             updateInfo={updateInfo}
             checkingUpdate={checkingUpdate}
             onCheckUpdate={() => void checkUpdates()}
+            onReplayIntro={handleReplayIntro}
             onClose={() => setHelpOpen(false)}
           />
         )}
@@ -1153,7 +1211,55 @@ export default function AuroraApp() {
           )
         })()}
       </AnimatePresence>
+      <AnimatePresence>
+        {welcomeName && rail === 'chats' && !showOnboarding && (
+          <motion.div
+            key="welcome-banner"
+            className="aurora-welcome-bar"
+            initial={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
+            transition={{ duration: reduced ? 0.14 : 0.22, ease: [0.23, 1, 0.32, 1] }}
+          >
+            <span className="aurora-welcome-text">Welcome, {welcomeName}</span>
+            <div className="aurora-welcome-actions">
+              <button
+                type="button"
+                className="aurora-welcome-setup"
+                onClick={() => {
+                  setWelcomeName(null)
+                  setSettingsTab('connections')
+                  setRail('settings')
+                  pushNav(projectId, 'settings')
+                }}
+              >
+                Set up MCP
+              </button>
+              <button
+                type="button"
+                className="aurora-welcome-dismiss"
+                aria-label="Dismiss welcome message"
+                onClick={() => setWelcomeName(null)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showOnboarding && (
+          <OnboardingFlow
+            key="onboarding"
+            initialProfile={profile}
+            reduced={reduced}
+            onComplete={handleCompleteOnboarding}
+            onSkip={handleSkipOnboarding}
+          />
+        )}
+      </AnimatePresence>
       <AuroraTooltipLayer reduced={reduced} />
     </div>
+    </LayoutGroup>
   )
 }
