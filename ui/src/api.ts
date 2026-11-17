@@ -116,6 +116,17 @@ export interface TunnelDiagnoseResult {
   exit_code: number | null
 }
 
+export interface AppUpdateInfo {
+  checked: boolean
+  update_available: boolean
+  current_version: string
+  latest_version: string | null
+  download_url: string | null
+  release_url: string
+  prerelease: boolean
+  error: string | null
+}
+
 export type BackendValue = string | number | boolean | null | readonly BackendValue[] | { readonly [key: string]: BackendValue }
 export type BackendParams = { readonly [key: string]: BackendValue }
 

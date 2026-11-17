@@ -9,7 +9,7 @@ import {
   Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
   Settings2, Square, UserRound, X
 } from 'lucide-react'
-import { addedProjectId, call, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelStatus } from '../api'
+import { addedProjectId, call, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelStatus } from '../api'
 import { loadAppearance, saveAppearance, type ProjectColor, type ProjectIconName } from '../appearance'
 import { getProjectAppearance, loadProjectAppearances, saveProjectAppearances } from '../projectAppearance'
 import {
@@ -94,6 +94,24 @@ export default function AuroraApp() {
   const [rail, setRail] = useState<RailSection>('chats')
   const [projectOpen, setProjectOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null)
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+
+  const checkUpdates = useCallback(async () => {
+    setCheckingUpdate(true)
+    try {
+      const result = await call<AppUpdateInfo>('check_app_update')
+      setUpdateInfo(result)
+    } catch {
+      // Ignore update check failures when offline
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void checkUpdates()
+  }, [checkUpdates])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
   const [appVersion, setAppVersion] = useState('0.1.0')
   const [drafts, setDrafts] = useState<Record<number, string>>({})
@@ -872,6 +890,9 @@ export default function AuroraApp() {
                       />
                     )}
                     <Icon size={19} strokeWidth={1.75} />
+                    {id === 'help' && updateInfo?.update_available && (
+                      <span className="aurora-rail-dot" aria-label="Update available" />
+                    )}
                   </button>
                 )
               })}
@@ -1090,6 +1111,9 @@ export default function AuroraApp() {
             key="help"
             version={appVersion}
             reduced={reduced}
+            updateInfo={updateInfo}
+            checkingUpdate={checkingUpdate}
+            onCheckUpdate={() => void checkUpdates()}
             onClose={() => setHelpOpen(false)}
           />
         )}

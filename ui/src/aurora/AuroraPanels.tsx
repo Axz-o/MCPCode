@@ -7,7 +7,7 @@ import {
   ExternalLink, Folder, Globe, Layers3, Palette, Plus, RefreshCw, Search,
   Server, ShieldCheck, Terminal, X
 } from 'lucide-react'
-import type { Snapshot, TunnelConfig, TunnelDiagnoseResult, TunnelStatus } from '../api'
+import type { AppUpdateInfo, Snapshot, TunnelConfig, TunnelDiagnoseResult, TunnelStatus } from '../api'
 import { MicoAvatar } from '../MicoAvatar'
 import { DiffReviewList } from './DiffReview'
 import type {
@@ -20,7 +20,7 @@ import {
 } from './profile'
 
 const REPO_URL = 'https://github.com/Axz-o/MCPCode'
-const GUIDES_URL = 'https://github.com/Axz-o/MCPCode#readme'
+const GUIDES_URL = 'https://axz-o.github.io/MCPCode-site/guides/'
 const TUNNEL_GUIDE_URL = 'https://developers.openai.com/api/docs/guides/secure-mcp-tunnels'
 const TUNNEL_RUNTIME_KEYS_URL = 'https://platform.openai.com/settings/organization/tunnels'
 
@@ -666,10 +666,16 @@ export function ModelEffortSelector({
 export function HelpPopover({
   version,
   reduced,
+  updateInfo,
+  checkingUpdate,
+  onCheckUpdate,
   onClose,
 }: {
   version: string
   reduced: boolean
+  updateInfo: AppUpdateInfo | null
+  checkingUpdate: boolean
+  onCheckUpdate: () => void
   onClose: () => void
 }) {
   const [copied, setCopied] = useState(false)
@@ -703,6 +709,43 @@ export function HelpPopover({
           <strong>MCP Code</strong>
           <span>v{version}</span>
         </div>
+
+        {updateInfo?.update_available ? (
+          <div className="aurora-update-card">
+            <div className="aurora-update-card-head">
+              <span className="aurora-update-dot" />
+              <strong>Update available: {updateInfo.latest_version}</strong>
+            </div>
+            <button
+              type="button"
+              className="aurora-update-download-btn"
+              onClick={() => void openExternal(updateInfo.download_url || updateInfo.release_url)}
+            >
+              <span>Download update</span>
+              <ExternalLink size={12} />
+            </button>
+          </div>
+        ) : (
+          <div className="aurora-rail-sheet-foot">
+            <button
+              type="button"
+              className="aurora-popover-action"
+              disabled={checkingUpdate}
+              onClick={onCheckUpdate}
+            >
+              <RefreshCw size={14} className={checkingUpdate ? 'aurora-spin' : undefined} />
+              <span>
+                {checkingUpdate
+                  ? 'Checking for updates…'
+                  : updateInfo?.checked
+                    ? `Up to date (v${version})`
+                    : updateInfo?.error
+                      ? 'Update check unavailable'
+                      : 'Check for updates'}
+              </span>
+            </button>
+          </div>
+        )}
 
         <div className="aurora-rail-sheet-foot">
           <button type="button" className="aurora-popover-action" onClick={copyVersion}>

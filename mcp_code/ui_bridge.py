@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import difflib
 import json
+import re
 import socket
 import sys
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +22,28 @@ from .chat import ChatRuntime
 from .tasks import TaskRunner, detect
 
 MAX_REQUEST = 2_500_000
+RELEASES_API_URL = "https://api.github.com/repos/Axz-o/MCPCode/releases?per_page=5"
+RELEASES_PAGE_URL = "https://github.com/Axz-o/MCPCode/releases"
+
+
+def _parse_semver(tag: str) -> tuple[int, int, int, int]:
+    cleaned = tag.strip().lstrip("vV")
+    match = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:[-+].+)?$", cleaned)
+    if not match:
+        return (0, 0, 0, 0)
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    is_stable = 0 if "-" in cleaned.split("+", 1)[0] else 1
+    return (major, minor, patch, is_stable)
+
+
+def _pick_installer_asset(assets: list[dict[str, Any]]) -> str | None:
+    for ext_pattern in (r"setup.*\.exe$", r"\.exe$", r"\.msi$"):
+        for asset in assets:
+            name = str(asset.get("name") or "")
+            url = str(asset.get("browser_download_url") or "")
+            if url and re.search(ext_pattern, name, re.IGNORECASE):
+                return url
+    return None
 
 
 class DesktopBridge:
@@ -163,6 +188,7 @@ class DesktopBridge:
             "cancel_task": self.tasks.cancel,
             "get_task": store.task,
             "git_status": service.git,
+            "check_app_update": self.check_app_update,
         }
         action = methods.get(method)
         if action is None:
@@ -194,6 +220,65 @@ class DesktopBridge:
             if not target.is_absolute() or not _safe_interpreter(target):
                 raise ValueError("Choose an existing Python executable")
         self.service.store.set_interpreter(project_id, str(Path(path).resolve()) if path else None)
+
+    def check_app_update(self) -> dict[str, Any]:
+        req = urllib.request.Request(
+            RELEASES_API_URL,
+            headers={
+                "Accept": "application/vnd.github+json",
+                "User-Agent": f"MCPCode/{__version__}",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=4) as resp:
+                releases = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, ValueError, OSError) as exc:
+            return {
+                "checked": False,
+                "update_available": False,
+                "current_version": __version__,
+                "latest_version": None,
+                "download_url": None,
+                "release_url": RELEASES_PAGE_URL,
+                "prerelease": False,
+                "error": str(exc)[:200],
+            }
+
+        if not isinstance(releases, list):
+            releases = []
+
+        candidates = [r for r in releases if isinstance(r, dict) and not r.get("draft")]
+        if not candidates:
+            return {
+                "checked": True,
+                "update_available": False,
+                "current_version": __version__,
+                "latest_version": None,
+                "download_url": None,
+                "release_url": RELEASES_PAGE_URL,
+                "prerelease": False,
+                "error": None,
+            }
+
+        best = max(candidates, key=lambda r: _parse_semver(str(r.get("tag_name") or "")))
+        latest_tag = str(best.get("tag_name") or "")
+        current_tuple = _parse_semver(__version__)
+        latest_tuple = _parse_semver(latest_tag)
+        update_available = latest_tuple > current_tuple
+        assets = best.get("assets") if isinstance(best.get("assets"), list) else []
+        release_url = str(best.get("html_url") or RELEASES_PAGE_URL)
+        download_url = _pick_installer_asset(assets) or release_url
+
+        return {
+            "checked": True,
+            "update_available": update_available,
+            "current_version": __version__,
+            "latest_version": latest_tag or None,
+            "download_url": download_url,
+            "release_url": release_url,
+            "prerelease": bool(best.get("prerelease")),
+            "error": None,
+        }
 
     def close(self) -> None:
         self.stop_mcp()
