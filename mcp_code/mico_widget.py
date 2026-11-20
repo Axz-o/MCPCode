@@ -343,7 +343,7 @@ MICO_WIDGET_HTML = r"""<!doctype html>
 
       function startPolling() {
         if (pollTimer) clearInterval(pollTimer);
-        pollTimer = setInterval(() => { void pollOnce(); }, 800);
+        pollTimer = setInterval(() => { void pollOnce(); }, 1500);
         void pollOnce();
       }
 

@@ -69,7 +69,7 @@ def create_server(service: Service | None = None, *, host="127.0.0.1", port=8765
     runner = TaskRunner(service)
     mcp = FastMCP("MCP Code 1.0", instructions="Operate only on locally added projects. Edits and tasks require local approval in MCP Code.",
                   host=host, port=port, streamable_http_path="/mcp", stateless_http=False,
-                  max_request_body_size=2_500_000, max_sessions=1000, session_idle_timeout=120)
+                  max_request_body_size=2_500_000, max_sessions=1000, session_idle_timeout=1800)
     read = ToolAnnotations(readOnlyHint=True)
     write = ToolAnnotations(readOnlyHint=False, destructiveHint=False)
     destructive = ToolAnnotations(readOnlyHint=False, destructiveHint=True)
