@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { AnimatePresence, motion } from 'motion/react'
@@ -27,6 +28,12 @@ const TUNNEL_GUIDE_URL = 'https://developers.openai.com/api/docs/guides/secure-m
 const TUNNEL_RUNTIME_KEYS_URL = 'https://platform.openai.com/settings/organization/tunnels'
 
 async function openExternal(url: string) {
+  try {
+    await invoke('open_external_url', { url })
+    return
+  } catch {
+    // Fallback for non-Tauri browser preview or older binary
+  }
   try {
     await openUrl(url)
   } catch {

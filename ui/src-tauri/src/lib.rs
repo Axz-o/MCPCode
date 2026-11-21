@@ -142,13 +142,34 @@ async fn tunnel_clear_key(state: tauri::State<'_, TunnelState>) -> Result<Tunnel
     }).await.map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") {
+        return Err("Only HTTPS external links are allowed".to_string());
+    }
+    let allowed_hosts = [
+        "chatgpt.com",
+        "github.com",
+        "axz-o.github.io",
+        "platform.openai.com",
+        "developers.openai.com",
+    ];
+    let after_scheme = &trimmed["https://".len()..];
+    let host = after_scheme.split('/').next().unwrap_or("");
+    if !allowed_hosts.iter().any(|allowed| host == *allowed) {
+        return Err(format!("Host not allowed: {host}"));
+    }
+    tauri_plugin_opener::open_url(trimmed, None::<&str>).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(BridgeState::default())
-        .invoke_handler(tauri::generate_handler![backend_call, tunnel_status, tunnel_save, tunnel_start, tunnel_stop, tunnel_diagnose, tunnel_set_key, tunnel_clear_key])
+        .invoke_handler(tauri::generate_handler![backend_call, tunnel_status, tunnel_save, tunnel_start, tunnel_stop, tunnel_diagnose, tunnel_set_key, tunnel_clear_key, open_external_url])
         .setup(|app| {
             let manager = TunnelManager::load(app.handle()).map_err(std::io::Error::other)?;
             let config = manager.config.clone();
