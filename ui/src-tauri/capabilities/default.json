@@ -15,7 +15,13 @@
     "dialog:allow-open",
     {
       "identifier": "opener:allow-open-url",
-      "allow": [{ "url": "https://chatgpt.com/" }]
+      "allow": [
+        { "url": "https://chatgpt.com/**" },
+        { "url": "https://github.com/Axz-o/**" },
+        { "url": "https://axz-o.github.io/MCPCode-site/**" },
+        { "url": "https://platform.openai.com/**" },
+        { "url": "https://developers.openai.com/**" }
+      ]
     }
   ]
 }
