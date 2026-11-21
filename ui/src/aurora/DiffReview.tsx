@@ -71,6 +71,8 @@ export function DiffReviewList({
   onLoadDiff,
   onApprove,
   onReject,
+  onApproveAll,
+  onRejectAll,
 }: {
   changes: AuroraChange[]
   diffs: Record<number, string>
@@ -79,6 +81,8 @@ export function DiffReviewList({
   onLoadDiff: (id: number) => void
   onApprove: (id: number) => void
   onReject: (id: number) => void
+  onApproveAll?: () => void
+  onRejectAll?: () => void
 }) {
   const [collapsed, setCollapsed] = useState<Record<number, boolean>>({})
   const reviewedCount = changes.filter(c => diffs[c.id] !== undefined).length
@@ -99,6 +103,37 @@ export function DiffReviewList({
             transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 360, damping: 36 }}
           />
         </div>
+        {changes.length > 0 && (onApproveAll || onRejectAll) && (
+          <div className="aurora-diff-bulk-row">
+            <div className="aurora-diff-bulk-files" title={changes.map(c => c.path).join(', ')}>
+              {changes.map(c => c.path.split(/[\\/]/).pop() || c.path).join(' · ')}
+            </div>
+            <div className="aurora-diff-bulk-actions">
+              {onRejectAll && (
+                <button
+                  type="button"
+                  className="aurora-btn-ghost"
+                  disabled={actionBusy}
+                  onClick={onRejectAll}
+                >
+                  <X size={13} />
+                  <span>Reject all</span>
+                </button>
+              )}
+              {onApproveAll && (
+                <button
+                  type="button"
+                  className="aurora-btn-primary"
+                  disabled={actionBusy}
+                  onClick={onApproveAll}
+                >
+                  <Check size={13} />
+                  <span>Approve all ({changes.length})</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       <AnimatePresence initial={false}>

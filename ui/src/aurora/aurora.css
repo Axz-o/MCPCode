@@ -4480,6 +4480,34 @@
   flex-shrink: 0;
 }
 
+.aurora-diff-bulk-row {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--a-line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.aurora-diff-bulk-files {
+  flex: 1;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--a-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aurora-diff-bulk-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .aurora *, .aurora *::before, .aurora *::after {
     scroll-behavior: auto !important;

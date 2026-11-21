@@ -54,7 +54,7 @@ const bottomRailItems: { id: 'help' | 'settings'; label: string; Icon: typeof Se
 ]
 
 const defaultMeta: AuroraWorkspaceMeta = {
-  version: '0.1.0',
+  version: '0.1.1',
   serverState: 'stopped',
   endpoint: null,
   port: null,
@@ -124,7 +124,7 @@ export default function AuroraApp() {
     void checkUpdates()
   }, [checkUpdates])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
-  const [appVersion, setAppVersion] = useState('0.1.0')
+  const [appVersion, setAppVersion] = useState('0.1.1')
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [inspectorOpen, setInspectorOpen] = useState(false)
@@ -737,6 +737,56 @@ export default function AuroraApp() {
     }
   }
 
+  async function approveAllChanges(changeIds: number[]) {
+    if (changeIds.length === 0) return
+    setActionBusy(true)
+    setActionNotice(null)
+    try {
+      for (const changeId of changeIds) {
+        await call('approve_change', { change_id: changeId })
+      }
+      setDiffs(current => {
+        const next = { ...current }
+        for (const changeId of changeIds) {
+          delete next[changeId]
+        }
+        return next
+      })
+      await refresh()
+      setActionNotice(`Approved ${changeIds.length} ${changeIds.length === 1 ? 'change' : 'changes'}.`)
+    } catch (cause) {
+      await refresh()
+      setActionNotice(String(cause))
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function rejectAllChanges(changeIds: number[]) {
+    if (changeIds.length === 0) return
+    setActionBusy(true)
+    setActionNotice(null)
+    try {
+      for (const changeId of changeIds) {
+        await call('reject_change', { change_id: changeId })
+      }
+      setDiffs(current => {
+        const next = { ...current }
+        for (const changeId of changeIds) {
+          delete next[changeId]
+        }
+        return next
+      })
+      await refresh()
+      setActionNotice(`Rejected ${changeIds.length} ${changeIds.length === 1 ? 'change' : 'changes'}.`)
+    } catch (cause) {
+      await refresh()
+      setActionNotice(String(cause))
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
   async function togglePermission(targetProjectId: number, field: 'can_read' | 'can_edit' | 'can_delete' | 'can_build', value: boolean) {
     setActionBusy(true)
     setActionNotice(null)
@@ -1018,6 +1068,8 @@ export default function AuroraApp() {
                 onLoadDiff={id => void loadDiff(id)}
                 onApproveChange={id => void approveChange(id)}
                 onRejectChange={id => void rejectChange(id)}
+                onApproveAllChanges={() => void approveAllChanges(pendingChanges.map(c => c.id))}
+                onRejectAllChanges={() => void rejectAllChanges(pendingChanges.map(c => c.id))}
                 onTogglePermission={(targetProjectId, field, value) => void togglePermission(targetProjectId, field, value)}
                 onBack={() => {
                   setRail('chats')

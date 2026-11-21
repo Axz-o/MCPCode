@@ -1268,6 +1268,8 @@ export function AuroraSettingsPage({
   onLoadDiff,
   onApproveChange,
   onRejectChange,
+  onApproveAllChanges,
+  onRejectAllChanges,
   onTogglePermission,
   onBack,
 }: {
@@ -1301,6 +1303,8 @@ export function AuroraSettingsPage({
   onLoadDiff: (changeId: number) => void
   onApproveChange: (changeId: number) => void
   onRejectChange: (changeId: number) => void
+  onApproveAllChanges?: () => void
+  onRejectAllChanges?: () => void
   onTogglePermission: (projectId: number, field: PermissionField, value: boolean) => void
   onBack: () => void
 }) {
@@ -2420,6 +2424,8 @@ export function AuroraSettingsPage({
                       onLoadDiff={onLoadDiff}
                       onApprove={onApproveChange}
                       onReject={onRejectChange}
+                      onApproveAll={onApproveAllChanges}
+                      onRejectAll={onRejectAllChanges}
                     />
                   )}
                 </section>
