@@ -21,6 +21,8 @@ import {
 
 const REPO_URL = 'https://github.com/Axz-o/MCPCode'
 const GUIDES_URL = 'https://axz-o.github.io/MCPCode-site/guides/'
+const CONNECT_CHATGPT_GUIDE_URL = 'https://axz-o.github.io/MCPCode-site/guides/connect-chatgpt/'
+const CHATGPT_PLUGINS_URL = 'https://chatgpt.com/plugins'
 const TUNNEL_GUIDE_URL = 'https://developers.openai.com/api/docs/guides/secure-mcp-tunnels'
 const TUNNEL_RUNTIME_KEYS_URL = 'https://platform.openai.com/settings/organization/tunnels'
 
@@ -1305,6 +1307,7 @@ export function AuroraSettingsPage({
   const [tunnelSetupOpen, setTunnelSetupOpen] = useState(false)
   const [tunnelAdvancedOpen, setTunnelAdvancedOpen] = useState(false)
   const [tunnelDiagDetailsOpen, setTunnelDiagDetailsOpen] = useState(false)
+  const [guidedSetupOpen, setGuidedSetupOpen] = useState(() => !meta.clientSeen)
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
   const [providerPanelOpen, setProviderPanelOpen] = useState(false)
   const [selectedProviderId, setSelectedProviderId] = useState<ProviderId | null>(null)
@@ -1718,6 +1721,124 @@ export function AuroraSettingsPage({
                     <RefreshCw size={13} />
                   </button>
                 </div>
+
+                {/* Guided Setup Tutorial Card */}
+                <section className="aurora-settings-card aurora-guided-card">
+                  <div className="aurora-guided-head">
+                    <div className="aurora-guided-head-copy">
+                      <div className="aurora-guided-title-row">
+                        <strong>Quick Setup: Connect ChatGPT</strong>
+                        <span className="aurora-guided-badge" data-ready={mcpRunning && tunnelConnected ? 'true' : 'false'}>
+                          {mcpRunning && tunnelConnected ? 'Ready to pair' : `${(mcpRunning ? 1 : 0) + (tunnelConnected ? 1 : 0)}/2 local ready`}
+                        </span>
+                      </div>
+                      <small>Follow these steps or open the full illustrated guide in your browser.</small>
+                    </div>
+                    <div className="aurora-guided-head-actions">
+                      <button
+                        type="button"
+                        className="aurora-btn-secondary"
+                        onClick={() => void openExternal(CONNECT_CHATGPT_GUIDE_URL)}
+                      >
+                        <BookOpen size={13} />
+                        <span>Full guide</span>
+                        <ExternalLink size={11} />
+                      </button>
+                      <button
+                        type="button"
+                        className="aurora-btn-ghost"
+                        aria-expanded={guidedSetupOpen}
+                        onClick={() => setGuidedSetupOpen(v => !v)}
+                      >
+                        {guidedSetupOpen ? 'Hide' : 'Show'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {guidedSetupOpen && (
+                    <div className="aurora-guided-steps">
+                      <div className="aurora-guided-step" data-done={mcpRunning ? 'true' : 'false'}>
+                        <span className="aurora-guided-num">{mcpRunning ? <Check size={12} /> : '1'}</span>
+                        <div className="aurora-guided-step-body">
+                          <strong>Start Local MCP</strong>
+                          <small>{mcpRunning ? `Running on ${mcpEndpoint}` : 'Starts the local MCP server on port 8765.'}</small>
+                        </div>
+                        {!mcpRunning && (
+                          <button
+                            type="button"
+                            className="aurora-btn-primary"
+                            disabled={actionBusy}
+                            onClick={() => onToggleMcp(parsedPort)}
+                          >
+                            Start MCP
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="aurora-guided-step" data-done={tunnelConnected ? 'true' : 'false'}>
+                        <span className="aurora-guided-num">{tunnelConnected ? <Check size={12} /> : '2'}</span>
+                        <div className="aurora-guided-step-body">
+                          <strong>Connect Secure Tunnel</strong>
+                          <small>
+                            {tunnelConnected
+                              ? 'Tunnel is connected and forwarding to Local MCP.'
+                              : 'Create a tunnel in OpenAI Platform, paste your Tunnel Runtime API Key below, then Start tunnel.'}
+                          </small>
+                        </div>
+                        <div className="aurora-guided-step-actions">
+                          <button
+                            type="button"
+                            className="aurora-btn-secondary"
+                            onClick={() => void openExternal(TUNNEL_RUNTIME_KEYS_URL)}
+                          >
+                            <span>OpenAI Tunnels</span>
+                            <ExternalLink size={11} />
+                          </button>
+                          {!tunnelConnected && (
+                            <button
+                              type="button"
+                              className="aurora-btn-ghost"
+                              onClick={() => setTunnelSetupOpen(true)}
+                            >
+                              Configure
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="aurora-guided-step" data-done={meta.clientSeen ? 'true' : 'false'}>
+                        <span className="aurora-guided-num">{meta.clientSeen ? <Check size={12} /> : '3'}</span>
+                        <div className="aurora-guided-step-body">
+                          <strong>Add MCP Code in ChatGPT Web</strong>
+                          <small>Open ChatGPT Connectors, choose Tunnel, and connect with No authentication.</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="aurora-btn-secondary"
+                          onClick={() => void openExternal(CHATGPT_PLUGINS_URL)}
+                        >
+                          <span>Open ChatGPT</span>
+                          <ExternalLink size={11} />
+                        </button>
+                      </div>
+
+                      <div className="aurora-guided-step" data-done="false">
+                        <span className="aurora-guided-num">4</span>
+                        <div className="aurora-guided-step-body">
+                          <strong>Pair Mico & send your first task</strong>
+                          <small>Go back to Chat, click Connect ChatGPT, and enter the pairing code in the Mico widget.</small>
+                        </div>
+                        <button
+                          type="button"
+                          className="aurora-btn-primary"
+                          onClick={onBack}
+                        >
+                          Go to Chat
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
 
                 <section className="aurora-settings-card aurora-connections-card">
                   {/* 1. Local MCP */}
