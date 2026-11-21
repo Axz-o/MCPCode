@@ -160,7 +160,21 @@ fn open_external_url(url: String) -> Result<(), String> {
     if !allowed_hosts.iter().any(|allowed| host == *allowed) {
         return Err(format!("Host not allowed: {host}"));
     }
-    tauri_plugin_opener::open_url(trimmed, None::<&str>).map_err(|e| e.to_string())
+    if tauri_plugin_opener::open_url(trimmed, None::<&str>).is_ok() {
+        return Ok(());
+    }
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = Command::new("rundll32.exe");
+        cmd.args(["url.dll,FileProtocolHandler", trimmed]);
+        cmd.creation_flags(0x0800_0000);
+        cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Err("Failed to open external URL".to_string())
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
