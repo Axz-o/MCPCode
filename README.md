@@ -8,7 +8,7 @@
 
 Connect ChatGPT Web (via Local MCP and Secure Tunnel) or direct API models to your local repositories, review every proposed diff before it touches disk, and track exact per-message changes in Mico.
 
-[![Release](https://img.shields.io/badge/release-v0.1.0--alpha-10b981?style=flat-square)](https://github.com/Axz-o/MCPCode/releases)
+[![Release](https://img.shields.io/badge/release-v0.1.3--alpha-10b981?style=flat-square)](https://github.com/Axz-o/MCPCode/releases)
 [![Platform](https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/Axz-o/MCPCode/releases)
 [![Tauri](https://img.shields.io/badge/Tauri-v2-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://v2.tauri.app/)
 [![Python](https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white)](pyproject.toml)
@@ -39,7 +39,7 @@ Connect ChatGPT Web (via Local MCP and Secure Tunnel) or direct API models to yo
 
 ### Option A: Windows Installer
 
-Download `MCP.Code_0.1.0_x64-setup.exe` from [**GitHub Releases**](https://github.com/Axz-o/MCPCode/releases) and follow the [Setup Guide](docs/SETUP.md).
+Download the latest `MCP Code` Windows installer (`.exe` or `.msi`) from [**GitHub Releases**](https://github.com/Axz-o/MCPCode/releases/latest) and follow the [Setup Guide](docs/SETUP.md).
 
 ### Option B: Run from Source
 
@@ -60,6 +60,7 @@ npm run tauri dev
 mcp_code/        Python backend, Local MCP server, SQLite store, chat & Mico bridge
 ui/              React + TypeScript Aurora frontend (Vite)
 ui/src-tauri/    Tauri v2 Rust shell, sidecar launcher & Secure Tunnel manager
+changelog.d/     Unreleased changelog fragments
 docs/            Setup, security, and troubleshooting documentation
 tests/           Backend, chat & Mico bridge test suite
 build_liquid.ps1 Windows sidecar + Tauri NSIS/MSI installer build script

@@ -1,24 +1,37 @@
 # Changelog
 
-## 0.1.0 — Windows public alpha candidate
+All notable user-facing changes to **MCP Code** are documented in this file.
 
-- Unified desktop navigation around Home, Code, Projects, Activity and Settings. Existing file browsing, approvals, fixed tasks and connection diagnostics remain reachable through contextual actions.
-- Added an external AI Code workspace with real selected-project, MCP, tunnel, approval, task and recorded event state. It does not present a simulated chat or claim a remote ChatGPT connection.
-- Added real SQLite aggregates for project count, completed tasks, currently applied changes and seven days of recorded events on Home.
-- Corrected whole-row project hover and Activity timeline expansion in both themes, including the minimum window size.
-- Added a narrowly scoped Tauri action that opens `https://chatgpt.com/` in the system browser.
-- Kept local Bearer authentication, project scoping, permission gates, approvals and fixed task execution unchanged.
+## [0.1.3] - 2026-11-21
 
-The NSIS installer has been installed and checked locally; end-to-end external client and approval workflows still need review before publication. The older `0.2.0-dev` entry below was a development preview, not a public Tauri release; the desktop package uses `0.1.0` for the first public version without changing its application identifier or local data paths.
+### Added
 
-## 0.2.0-dev — Liquid preview
+- Unified **Review changes** card in Chat with collapsible file rows (`New`, `Edited`, `Deleted`), per-file `+`/`-` line counts, inline diff preview, and **Reject all** / **Accept all** actions.
+- **Accent color** picker in **Settings → Appearance** (`Blue`, `Sage`, `Teal`, `Plum`, `Graphite`).
 
-- Added a React, TypeScript, Vite, Tailwind CSS, Motion, and Tauri 2 desktop interface while preserving the PySide6 app.
-- Added a private Tauri-to-Python sidecar bridge that reuses existing service permissions, local approvals, SQLite state, and MCP Bearer authentication.
-- Added functional Dashboard, Projects, Explorer, Changes, Tasks, Connections, Activity, Settings, and first-run project onboarding views.
-- Reworked the app shell and Overview into a compact dark utility, with a `cmdk` command palette, shared-layout navigation and connection dock, and an MIT-licensed Arc UI workspace menu.
-- Added app-owned official tunnel-client lifecycle controls, diagnostics, bounded sanitized logs, and opt-in startup preferences. Process status does not claim verified remote connectivity.
-- Added project virtual environment and explicit interpreter selection for fixed Python tasks.
-- Added regression tests for the bridge, OAuth discovery 404, unauthenticated MCP 401, and interpreter selection with spaces in project paths.
+## [0.1.2] - 2026-11-21
 
-This is a development preview. Credential Manager support, language-aware code preview, verified tunnel readiness, and release validation remain open.
+### Added
+
+- Inline bulk **Approve all** / **Reject all** controls for pending changes directly in the Chat timeline.
+
+### Fixed
+
+- Cleaned up orphaned `tunnel-client.exe` processes before starting Secure Tunnel and surfaced the last tunnel log line on startup failure.
+- Fixed button icon/label wrapping in **Settings → Connections** and added a **Simple / Advanced** mode switch.
+
+## [0.1.1] - 2026-11-21
+
+### Added
+
+- Bulk **Approve all** and **Reject all** actions in **Settings → Approvals**.
+
+## [0.1.0] - 2026-11-16
+
+### Added
+
+- Aurora desktop UI built with React, TypeScript, Vite, Motion, and Tauri v2, backed by a private Python MCP sidecar.
+- Local Streamable HTTP MCP server (`127.0.0.1:8765/mcp`) with Bearer token authentication and per-project permissions (`read`, `edit`, `delete`, `build`).
+- **Mico Chat** supporting both **MCP** (paired with ChatGPT Web via pairing codes) and direct **API** providers.
+- **Secure Tunnel** lifecycle management, diagnostics, DPAPI credential storage, and **Quick Setup** checklist.
+- **Meet Mico** first-run onboarding, Dark/Light themes, and GitHub Releases update checks.

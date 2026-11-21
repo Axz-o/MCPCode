@@ -2,7 +2,7 @@
 
 ## 1. Install MCP Code (Windows 11)
 
-1. Download `MCP.Code_0.1.0_x64-setup.exe` from [GitHub Releases](https://github.com/Axz-o/MCPCode/releases).
+1. Download the latest `MCP Code` Windows installer (`.exe` or `.msi`) from [GitHub Releases](https://github.com/Axz-o/MCPCode/releases/latest).
 2. Run the installer and launch **MCP Code**.
 3. Complete the **Meet Mico** introduction (or click **Skip for now**).
 
@@ -14,12 +14,11 @@
 
 ## 3. Start Local MCP & Secure Tunnel
 
-1. Open **Settings → Connections** (or use **Quick Setup: Connect ChatGPT** at the top of the tab).
+1. Open **Settings → Connections** (default **Simple** mode walks you through all 4 steps on one screen; switch to **Advanced** for raw endpoints, diagnostics, and API providers).
 2. Click **Start MCP** to bind the local server on `http://127.0.0.1:8765/mcp`.
-3. Under **Secure Tunnel**:
-   - Ensure `tunnel-client.exe` is detected (or browse to it) and profile is set to `mcp-code`.
-   - Paste your **Tunnel Runtime API Key** (from [OpenAI Platform Tunnels](https://platform.openai.com/settings/organization/tunnels)).
-   - Click **Check configuration**, then **Start tunnel**.
+3. Under **Connect Secure Tunnel**:
+   - Paste your **Tunnel Runtime API Key** (from [OpenAI Platform Tunnels](https://platform.openai.com/settings/organization/tunnels)) and click **Save key**.
+   - Click **Start tunnel** (or open **Advanced → Secure Tunnel** to configure `tunnel-client.exe`, profile `mcp-code`, and run diagnostics).
 
 ## 4. Connect ChatGPT Web & Pair Mico
 
