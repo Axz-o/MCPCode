@@ -507,7 +507,15 @@ impl TunnelManager {
         if let Some(child) = &mut self.child {
             match child.try_wait() {
                 Ok(Some(exit)) => {
-                    self.error = Some(format!("Tunnel process exited: {exit}"));
+                    let last_log = self
+                        .logs
+                        .lock()
+                        .ok()
+                        .and_then(|q| q.iter().rev().find(|line| !line.trim().is_empty()).cloned());
+                    self.error = Some(match last_log {
+                        Some(detail) => format!("Tunnel process exited ({exit}): {detail}"),
+                        None => format!("Tunnel process exited: {exit}"),
+                    });
                     self.child = None;
                 }
                 Err(error) => {
@@ -556,6 +564,17 @@ impl TunnelManager {
         let credential = credential.ok_or("Tunnel Runtime API Key (CONTROL_PLANE_API_KEY) is not configured")?;
         if !profile_valid(&self.config.profile) { return Err("Invalid tunnel profile".into()); }
         let executable = find_executable(&self.config.executable)?;
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let _ = Command::new("taskkill")
+                .args(["/F", "/IM", "tunnel-client.exe"])
+                .creation_flags(0x08000000)
+                .output();
+        }
+        if let Ok(mut logs) = self.logs.lock() {
+            logs.clear();
+        }
         let mut command = Command::new(executable);
         command.arg("run").arg("--profile").arg(&self.config.profile)
             .env("CONTROL_PLANE_API_KEY", &credential)

@@ -1318,7 +1318,14 @@ export function AuroraSettingsPage({
   const [tunnelSetupOpen, setTunnelSetupOpen] = useState(false)
   const [tunnelAdvancedOpen, setTunnelAdvancedOpen] = useState(false)
   const [tunnelDiagDetailsOpen, setTunnelDiagDetailsOpen] = useState(false)
-  const [guidedSetupOpen, setGuidedSetupOpen] = useState(() => !meta.clientSeen)
+  const [connectionsMode, setConnectionsMode] = useState<'simple' | 'advanced'>(() => {
+    try {
+      return window.localStorage.getItem('mcp-code-connections-mode') === 'advanced' ? 'advanced' : 'simple'
+    } catch {
+      return 'simple'
+    }
+  })
+  const [simpleReplaceKey, setSimpleReplaceKey] = useState(false)
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
   const [providerPanelOpen, setProviderPanelOpen] = useState(false)
   const [selectedProviderId, setSelectedProviderId] = useState<ProviderId | null>(null)
@@ -1330,6 +1337,15 @@ export function AuroraSettingsPage({
     { id: 'connections', label: 'Connections', Icon: Cable },
     { id: 'permissions', label: 'Approvals', Icon: ShieldCheck },
   ]
+
+  function switchConnectionsMode(nextMode: 'simple' | 'advanced') {
+    setConnectionsMode(nextMode)
+    try {
+      window.localStorage.setItem('mcp-code-connections-mode', nextMode)
+    } catch {
+      // Ignore storage failures
+    }
+  }
 
   function switchTab(nextTab: SettingsTab) {
     if (nextTab !== tab) {
@@ -1708,7 +1724,15 @@ export function AuroraSettingsPage({
               </motion.div>
             )}
 
-            {tab === 'connections' && (
+            {tab === 'connections' && (() => {
+              const simpleStepsDone =
+                (mcpRunning ? 1 : 0) +
+                (tunnelConnected ? 1 : 0) +
+                (meta.clientSeen ? 2 : 0)
+              const simpleProgressPct = Math.round((simpleStepsDone / 4) * 100)
+              const showSimpleKeyForm = tunnelExeOk && tunnelProfileOk && !tunnelConnected && (!credential || simpleReplaceKey)
+
+              return (
               <motion.div
                 key="connections"
                 custom={effectiveDirection}
@@ -1720,138 +1744,256 @@ export function AuroraSettingsPage({
                 transition={tabTransition}
               >
                 <div className="aurora-settings-group-header">
-                  <h4>Services & Keys</h4>
-                  <button
-                    type="button"
-                    className="aurora-icon-btn"
-                    aria-label="Refresh connection status"
-                    title="Refresh connection status"
-                    onClick={onRefreshConnections}
-                    disabled={actionBusy}
-                  >
-                    <RefreshCw size={13} />
-                  </button>
+                  <h4>{connectionsMode === 'simple' ? 'Quick Setup' : 'Services & Keys'}</h4>
+                  <div className="aurora-conn-header-actions">
+                    <div className="aurora-conn-mode-switch" role="tablist" aria-label="Connections mode">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={connectionsMode === 'simple'}
+                        className={`aurora-conn-mode-btn${connectionsMode === 'simple' ? ' is-active' : ''}`}
+                        onClick={() => switchConnectionsMode('simple')}
+                      >
+                        Simple
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={connectionsMode === 'advanced'}
+                        className={`aurora-conn-mode-btn${connectionsMode === 'advanced' ? ' is-active' : ''}`}
+                        onClick={() => switchConnectionsMode('advanced')}
+                      >
+                        Advanced
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="aurora-icon-btn"
+                      aria-label="Refresh connection status"
+                      title="Refresh connection status"
+                      onClick={onRefreshConnections}
+                      disabled={actionBusy}
+                    >
+                      <RefreshCw size={13} />
+                    </button>
+                  </div>
                 </div>
 
-                {/* Guided Setup Tutorial Card */}
-                <section className="aurora-settings-card aurora-guided-card">
-                  <div className="aurora-guided-head">
-                    <div className="aurora-guided-head-copy">
-                      <div className="aurora-guided-title-row">
-                        <strong>Quick Setup: Connect ChatGPT</strong>
-                        <span className="aurora-guided-badge" data-ready={mcpRunning && tunnelConnected ? 'true' : 'false'}>
-                          {mcpRunning && tunnelConnected ? 'Ready to pair' : `${(mcpRunning ? 1 : 0) + (tunnelConnected ? 1 : 0)}/2 local ready`}
-                        </span>
-                      </div>
-                      <small>Follow these steps or open the full illustrated guide in your browser.</small>
-                    </div>
-                    <div className="aurora-guided-head-actions">
-                      <button
-                        type="button"
-                        className="aurora-btn-secondary"
-                        onClick={() => void openExternal(CONNECT_CHATGPT_GUIDE_URL)}
-                      >
-                        <BookOpen size={13} />
-                        <span>Full guide</span>
-                        <ExternalLink size={11} />
-                      </button>
-                      <button
-                        type="button"
-                        className="aurora-btn-ghost"
-                        aria-expanded={guidedSetupOpen}
-                        onClick={() => setGuidedSetupOpen(v => !v)}
-                      >
-                        {guidedSetupOpen ? 'Hide' : 'Show'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {guidedSetupOpen && (
-                    <div className="aurora-guided-steps">
-                      <div className="aurora-guided-step" data-done={mcpRunning ? 'true' : 'false'}>
-                        <span className="aurora-guided-num">{mcpRunning ? <Check size={12} /> : '1'}</span>
-                        <div className="aurora-guided-step-body">
-                          <strong>Start Local MCP</strong>
-                          <small>{mcpRunning ? `Running on ${mcpEndpoint}` : 'Starts the local MCP server on port 8765.'}</small>
+                {connectionsMode === 'simple' ? (
+                  <>
+                    <section className="aurora-settings-card aurora-guided-card">
+                      <div className="aurora-guided-head">
+                        <div className="aurora-guided-head-copy">
+                          <div className="aurora-guided-title-row">
+                            <strong>Connect ChatGPT in 4 quick steps</strong>
+                            <span className="aurora-guided-badge" data-ready={mcpRunning && tunnelConnected ? 'true' : 'false'}>
+                              {mcpRunning && tunnelConnected ? 'Ready to pair' : `${(mcpRunning ? 1 : 0) + (tunnelConnected ? 1 : 0)}/2 local ready`}
+                            </span>
+                          </div>
+                          <small>Everything you need on one screen — just go top to bottom.</small>
                         </div>
-                        {!mcpRunning && (
-                          <button
-                            type="button"
-                            className="aurora-btn-primary"
-                            disabled={actionBusy}
-                            onClick={() => onToggleMcp(parsedPort)}
-                          >
-                            Start MCP
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="aurora-guided-step" data-done={tunnelConnected ? 'true' : 'false'}>
-                        <span className="aurora-guided-num">{tunnelConnected ? <Check size={12} /> : '2'}</span>
-                        <div className="aurora-guided-step-body">
-                          <strong>Connect Secure Tunnel</strong>
-                          <small>
-                            {tunnelConnected
-                              ? 'Tunnel is connected and forwarding to Local MCP.'
-                              : 'Create a tunnel in OpenAI Platform, paste your Tunnel Runtime API Key below, then Start tunnel.'}
-                          </small>
-                        </div>
-                        <div className="aurora-guided-step-actions">
+                        <div className="aurora-guided-head-actions">
                           <button
                             type="button"
                             className="aurora-btn-secondary"
-                            onClick={() => void openExternal(TUNNEL_RUNTIME_KEYS_URL)}
+                            onClick={() => void openExternal(CONNECT_CHATGPT_GUIDE_URL)}
                           >
-                            <span>OpenAI Tunnels</span>
+                            <BookOpen size={13} />
+                            <span>Full guide</span>
                             <ExternalLink size={11} />
                           </button>
-                          {!tunnelConnected && (
+                        </div>
+                      </div>
+
+                      <div className="aurora-simple-progress" aria-hidden="true">
+                        <div className="aurora-simple-progress-bar" style={{ width: `${simpleProgressPct}%` }} />
+                      </div>
+
+                      <div className="aurora-guided-steps">
+                        {/* Step 1: Start Local MCP */}
+                        <div className="aurora-guided-step" data-done={mcpRunning ? 'true' : 'false'}>
+                          <span className="aurora-guided-num">{mcpRunning ? <Check size={12} /> : '1'}</span>
+                          <div className="aurora-guided-step-body">
+                            <strong>Start Local MCP</strong>
+                            <small>{mcpRunning ? `Running on port ${meta.port}` : 'Starts the local workspace server on port 8765.'}</small>
+                          </div>
+                          {mcpRunning ? (
                             <button
                               type="button"
                               className="aurora-btn-ghost"
-                              onClick={() => setTunnelSetupOpen(true)}
+                              disabled={actionBusy || meta.serverState === 'starting'}
+                              onClick={() => onToggleMcp(effectivePort)}
                             >
-                              Configure
+                              Stop
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="aurora-btn-primary"
+                              disabled={actionBusy || meta.serverState === 'starting'}
+                              onClick={() => onToggleMcp(effectivePort)}
+                            >
+                              Start MCP
                             </button>
                           )}
                         </div>
-                      </div>
 
-                      <div className="aurora-guided-step" data-done={meta.clientSeen ? 'true' : 'false'}>
-                        <span className="aurora-guided-num">{meta.clientSeen ? <Check size={12} /> : '3'}</span>
-                        <div className="aurora-guided-step-body">
-                          <strong>Add MCP Code in ChatGPT Web</strong>
-                          <small>Open ChatGPT Connectors, choose Tunnel, and connect with No authentication.</small>
-                        </div>
-                        <button
-                          type="button"
-                          className="aurora-btn-secondary"
-                          onClick={() => void openExternal(CHATGPT_PLUGINS_URL)}
-                        >
-                          <span>Open ChatGPT</span>
-                          <ExternalLink size={11} />
-                        </button>
-                      </div>
+                        {/* Step 2: Connect Secure Tunnel */}
+                        <div className="aurora-guided-step-col" data-done={tunnelConnected ? 'true' : 'false'}>
+                          <div className="aurora-guided-step" data-done={tunnelConnected ? 'true' : 'false'}>
+                            <span className="aurora-guided-num">{tunnelConnected ? <Check size={12} /> : '2'}</span>
+                            <div className="aurora-guided-step-body">
+                              <strong>Connect Secure Tunnel</strong>
+                              <small>
+                                {tunnelConnected
+                                  ? 'Tunnel connected and forwarding to Local MCP.'
+                                  : !tunnelExeOk
+                                    ? 'Select tunnel-client.exe so ChatGPT can reach your PC.'
+                                    : !tunnelProfileOk
+                                      ? 'Tunnel profile needs attention — switch to Advanced to fix.'
+                                      : !credential
+                                        ? 'Open OpenAI Tunnels, copy your Runtime API Key, and paste it below.'
+                                        : tunnelStarting
+                                          ? 'Connecting tunnel…'
+                                          : 'Key saved! Click Start tunnel to go online.'}
+                              </small>
+                            </div>
+                            <div className="aurora-guided-step-actions">
+                              <button
+                                type="button"
+                                className="aurora-btn-secondary"
+                                onClick={() => void openExternal(TUNNEL_RUNTIME_KEYS_URL)}
+                              >
+                                <span>OpenAI Tunnels</span>
+                                <ExternalLink size={11} />
+                              </button>
+                              {!tunnelExeOk ? (
+                                <button
+                                  type="button"
+                                  className="aurora-btn-primary"
+                                  disabled={actionBusy}
+                                  onClick={() => void browseTunnelExecutable()}
+                                >
+                                  Choose file
+                                </button>
+                              ) : !tunnelProfileOk ? (
+                                <button
+                                  type="button"
+                                  className="aurora-btn-secondary"
+                                  onClick={() => switchConnectionsMode('advanced')}
+                                >
+                                  Open Advanced
+                                </button>
+                              ) : tunnelRunning ? (
+                                <button
+                                  type="button"
+                                  className="aurora-btn-secondary"
+                                  disabled={actionBusy}
+                                  onClick={onTunnelToggle}
+                                >
+                                  Stop
+                                </button>
+                              ) : credential ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="aurora-btn-ghost"
+                                    onClick={() => setSimpleReplaceKey(v => !v)}
+                                  >
+                                    {simpleReplaceKey ? 'Cancel' : 'Change key'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="aurora-btn-primary"
+                                    disabled={actionBusy || tunnelDiagnosing}
+                                    onClick={onTunnelToggle}
+                                  >
+                                    Start tunnel
+                                  </button>
+                                </>
+                              ) : null}
+                            </div>
+                          </div>
 
-                      <div className="aurora-guided-step" data-done="false">
-                        <span className="aurora-guided-num">4</span>
-                        <div className="aurora-guided-step-body">
-                          <strong>Pair Mico & send your first task</strong>
-                          <small>Go back to Chat, click Connect ChatGPT, and enter the pairing code in the Mico widget.</small>
+                          {showSimpleKeyForm && (
+                            <div className="aurora-simple-inline-key">
+                              <form
+                                className="aurora-key-form aurora-tunnel-key-form"
+                                onSubmit={event => {
+                                  void submitTunnelKey(event).then(() => setSimpleReplaceKey(false))
+                                }}
+                              >
+                                <input
+                                  type="password"
+                                  value={tunnelKeyDraft}
+                                  onChange={event => setTunnelKeyDraft(event.target.value)}
+                                  placeholder={credential ? 'Paste new Tunnel Runtime API Key…' : 'Paste Tunnel Runtime API Key…'}
+                                  aria-label="Tunnel Runtime API Key"
+                                />
+                                <button
+                                  type="submit"
+                                  className="aurora-btn-primary"
+                                  disabled={!tunnelKeyDraft.trim() || actionBusy || tunnelDiagnosing}
+                                >
+                                  Save key
+                                </button>
+                              </form>
+                            </div>
+                          )}
+
+                          {tunnel?.error && (
+                            <p className="aurora-settings-error">{tunnel.error}</p>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          className="aurora-btn-primary"
-                          onClick={onBack}
-                        >
-                          Go to Chat
-                        </button>
+
+                        {/* Step 3: Add MCP Code in ChatGPT Web */}
+                        <div className="aurora-guided-step" data-done={meta.clientSeen ? 'true' : 'false'}>
+                          <span className="aurora-guided-num">{meta.clientSeen ? <Check size={12} /> : '3'}</span>
+                          <div className="aurora-guided-step-body">
+                            <strong>Add MCP Code in ChatGPT</strong>
+                            <small>Open ChatGPT Connectors, pick Tunnel, and connect with No authentication.</small>
+                          </div>
+                          <button
+                            type="button"
+                            className="aurora-btn-secondary"
+                            onClick={() => void openExternal(CHATGPT_PLUGINS_URL)}
+                          >
+                            <span>Open ChatGPT</span>
+                            <ExternalLink size={11} />
+                          </button>
+                        </div>
+
+                        {/* Step 4: Pair Mico & start coding */}
+                        <div className="aurora-guided-step" data-done={meta.clientSeen ? 'true' : 'false'}>
+                          <span className="aurora-guided-num">{meta.clientSeen ? <Check size={12} /> : '4'}</span>
+                          <div className="aurora-guided-step-body">
+                            <strong>Pair Mico & send your first task</strong>
+                            <small>Go back to Chat, click Connect ChatGPT, and enter the pairing code in Mico.</small>
+                          </div>
+                          <button
+                            type="button"
+                            className="aurora-btn-primary"
+                            onClick={onBack}
+                          >
+                            Go to Chat
+                          </button>
+                        </div>
                       </div>
+                    </section>
+
+                    <div className="aurora-conn-mode-footer">
+                      <span>Need raw ports, diagnostics, or built-in AI API keys?</span>
+                      <button
+                        type="button"
+                        className="aurora-btn-ghost"
+                        onClick={() => switchConnectionsMode('advanced')}
+                      >
+                        Switch to Advanced
+                      </button>
                     </div>
-                  )}
-                </section>
-
-                <section className="aurora-settings-card aurora-connections-card">
+                  </>
+                ) : (
+                  <section className="aurora-settings-card aurora-connections-card">
                   {/* 1. Local MCP */}
                   <div className="aurora-conn-block">
                     <div className="aurora-conn-row">
@@ -2390,8 +2532,10 @@ export function AuroraSettingsPage({
                     </AnimatePresence>
                   </div>
                 </section>
+                )}
               </motion.div>
-            )}
+              )
+            })()}
 
             {tab === 'permissions' && (
               <motion.div

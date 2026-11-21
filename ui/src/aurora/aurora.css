@@ -1674,6 +1674,12 @@
 }
 .aurora-btn-primary,
 .aurora-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   height: 30px;
   padding: 0 12px;
   border-radius: 8px;
@@ -2815,6 +2821,8 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
   height: 32px;
   padding: 0 10px;
   border: 0;
@@ -4478,6 +4486,104 @@
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.aurora-conn-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.aurora-conn-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  border: 1px solid var(--a-line);
+  background: var(--a-surface);
+  gap: 2px;
+}
+
+.aurora-conn-mode-btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--a-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--a-motion-fast), color var(--a-motion-fast);
+}
+
+.aurora-conn-mode-btn:hover {
+  color: var(--a-text);
+}
+
+.aurora-conn-mode-btn.is-active {
+  background: var(--a-hover);
+  color: var(--a-text);
+  font-weight: 600;
+}
+
+.aurora-simple-progress {
+  height: 5px;
+  width: 100%;
+  border-radius: 999px;
+  background: var(--a-surface);
+  border: 1px solid var(--a-line);
+  overflow: hidden;
+}
+
+.aurora-simple-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #60a5fa, #34d399);
+  transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aurora-guided-step-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line);
+  background: var(--a-surface);
+}
+
+.aurora-guided-step-col[data-done='true'] {
+  border-color: rgba(52, 211, 153, 0.25);
+  background: rgba(52, 211, 153, 0.05);
+}
+
+.aurora-guided-step-col .aurora-guided-step {
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.aurora-simple-inline-key {
+  padding-left: 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.aurora-simple-inline-key .aurora-key-form {
+  margin-top: 0;
+}
+
+.aurora-conn-mode-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px 0;
+  font-size: 12px;
+  color: var(--a-muted);
 }
 
 .aurora-diff-bulk-row {
