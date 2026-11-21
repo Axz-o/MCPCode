@@ -54,7 +54,7 @@ const bottomRailItems: { id: 'help' | 'settings'; label: string; Icon: typeof Se
 ]
 
 const defaultMeta: AuroraWorkspaceMeta = {
-  version: '0.1.2',
+  version: '0.1.3',
   serverState: 'stopped',
   endpoint: null,
   port: null,
@@ -124,7 +124,7 @@ export default function AuroraApp() {
     void checkUpdates()
   }, [checkUpdates])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
-  const [appVersion, setAppVersion] = useState('0.1.2')
+  const [appVersion, setAppVersion] = useState('0.1.3')
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [inspectorOpen, setInspectorOpen] = useState(false)
@@ -859,7 +859,7 @@ export default function AuroraApp() {
 
   return (
     <LayoutGroup>
-      <div className="aurora" data-theme={theme} data-reduced={reduced ? 'true' : 'false'}>
+      <div className="aurora" data-theme={theme} data-accent={appearance.accent} data-reduced={reduced ? 'true' : 'false'}>
       <div className="aurora-chrome">
         <div className="aurora-chrome-left">
           <div className="aurora-chrome-brand">
@@ -1041,6 +1041,7 @@ export default function AuroraApp() {
                 tab={settingsTab}
                 onTab={setSettingsTab}
                 theme={theme}
+                accent={appearance.accent}
                 reduced={reduced}
                 reducedMotion={appearance.reducedMotion}
                 project={project}
@@ -1054,6 +1055,7 @@ export default function AuroraApp() {
                 actionBusy={actionBusy}
                 actionNotice={actionNotice}
                 onTheme={value => setAppearance(current => ({ ...current, theme: value }))}
+                onAccent={value => setAppearance(current => ({ ...current, accent: value }))}
                 onReducedMotion={value => setAppearance(current => ({ ...current, reducedMotion: value }))}
                 onSaveProviderKey={saveProviderKey}
                 onVerifyProviderKey={verifyProviderKey}

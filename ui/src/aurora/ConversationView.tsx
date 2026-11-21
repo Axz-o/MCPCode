@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, File, FileCode2, FileJson, FileText, Folder, KeyRound, Link2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, File, FileCode2, FileDiff, FileJson, FileText, Folder, KeyRound, Link2 } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Liquid } from 'liquid-gooey'
 import { ThinkingOrb } from 'thinking-orbs'
 import { MicoAvatar } from '../MicoAvatar'
-import { DiffTable } from './DiffReview'
+import { DiffTable, parseUnifiedDiff } from './DiffReview'
 import type {
   AuroraChange, AuroraMessage, AuroraProject, ChatStatus, MicoBridgeStatus, MicoCommand
 } from './data'
@@ -206,6 +206,192 @@ function AppliedChangesCard({
   )
 }
 
+function changeKindMeta(kind: string): { label: string; tone: 'new' | 'edited' | 'deleted' } {
+  const normalized = kind.toLowerCase()
+  if (normalized === 'create' || normalized === 'write' || normalized === 'new') {
+    return { label: 'New', tone: 'new' }
+  }
+  if (normalized === 'delete' || normalized === 'remove') {
+    return { label: 'Deleted', tone: 'deleted' }
+  }
+  return { label: 'Edited', tone: 'edited' }
+}
+
+function splitFilePath(path: string): { dir: string; name: string } {
+  const normalized = path.replace(/\\/g, '/')
+  const idx = normalized.lastIndexOf('/')
+  if (idx === -1) return { dir: '', name: normalized }
+  return { dir: normalized.slice(0, idx + 1), name: normalized.slice(idx + 1) }
+}
+
+function ReviewChangesCard({
+  changes,
+  diffs,
+  actionBusy,
+  onLoadDiff,
+  onApproveChange,
+  onRejectChange,
+  onApproveAllChanges,
+  onRejectAllChanges,
+}: {
+  changes: AuroraChange[]
+  diffs: Record<number, string>
+  actionBusy: boolean
+  onLoadDiff: (changeId: number) => void
+  onApproveChange: (changeId: number) => void
+  onRejectChange: (changeId: number) => void
+  onApproveAllChanges?: (changeIds: number[]) => void
+  onRejectAllChanges?: (changeIds: number[]) => void
+}) {
+  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>(() =>
+    changes[0] ? { [changes[0].id]: true } : {}
+  )
+
+  useEffect(() => {
+    const first = changes[0]
+    if (first && expandedIds[first.id] && diffs[first.id] === undefined) {
+      onLoadDiff(first.id)
+    }
+  }, [changes, diffs, expandedIds, onLoadDiff])
+
+  function toggleRow(changeId: number) {
+    const nextOpen = !expandedIds[changeId]
+    setExpandedIds(current => ({ ...current, [changeId]: nextOpen }))
+    if (nextOpen && diffs[changeId] === undefined) {
+      onLoadDiff(changeId)
+    }
+  }
+
+  let totalAdditions = 0
+  let totalDeletions = 0
+  const statsById = new Map<number, { additions: number; deletions: number }>()
+  for (const change of changes) {
+    const raw = diffs[change.id]
+    if (raw !== undefined) {
+      const parsed = parseUnifiedDiff(raw)
+      totalAdditions += parsed.additions
+      totalDeletions += parsed.deletions
+      statsById.set(change.id, { additions: parsed.additions, deletions: parsed.deletions })
+    }
+  }
+
+  const allIds = changes.map(change => change.id)
+
+  return (
+    <section className="aurora-review-card" aria-label="Review changes">
+      <header className="aurora-review-head">
+        <div className="aurora-review-head-left">
+          <span className="aurora-review-head-icon" aria-hidden="true">
+            <FileDiff size={15} />
+          </span>
+          <div className="aurora-review-head-copy">
+            <strong>Review changes</strong>
+            <small>{changes.length} {changes.length === 1 ? 'file pending' : 'files pending'}</small>
+          </div>
+        </div>
+        <div className="aurora-review-head-right">
+          {(totalAdditions > 0 || totalDeletions > 0) && (
+            <span className="aurora-review-totals">
+              {totalAdditions > 0 && <span className="aurora-diff-stat-add">+{totalAdditions}</span>}
+              {totalDeletions > 0 && <span className="aurora-diff-stat-del">-{totalDeletions}</span>}
+            </span>
+          )}
+          <span className="aurora-review-counter">{changes.length} to review</span>
+        </div>
+      </header>
+
+      <div className="aurora-review-list">
+        {changes.map(change => {
+          const isOpen = Boolean(expandedIds[change.id])
+          const kind = changeKindMeta(change.kind)
+          const { dir, name } = splitFilePath(change.path)
+          const stats = statsById.get(change.id)
+          const diffRaw = diffs[change.id]
+
+          return (
+            <div key={change.id} className="aurora-review-item" data-open={isOpen ? 'true' : 'false'}>
+              <button
+                type="button"
+                className="aurora-review-row-head"
+                aria-expanded={isOpen}
+                onClick={() => toggleRow(change.id)}
+              >
+                <span className="aurora-review-kind" data-tone={kind.tone}>{kind.label}</span>
+                <span className="aurora-review-path" title={change.path}>
+                  {dir && <span className="aurora-review-path-dir">{dir}</span>}
+                  <strong>{name}</strong>
+                </span>
+                <span className="aurora-review-row-meta">
+                  {stats && (stats.additions > 0 || stats.deletions > 0) && (
+                    <span className="aurora-review-totals">
+                      {stats.additions > 0 && <span className="aurora-diff-stat-add">+{stats.additions}</span>}
+                      {stats.deletions > 0 && <span className="aurora-diff-stat-del">-{stats.deletions}</span>}
+                    </span>
+                  )}
+                  <span className="aurora-review-chevron" aria-hidden="true">
+                    {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                  </span>
+                </span>
+              </button>
+
+              {isOpen && (
+                <div className="aurora-review-row-body">
+                  <div className="aurora-review-row-toolbar">
+                    <span className="aurora-review-row-kind-note">{change.kind}</span>
+                    <div className="aurora-review-row-actions">
+                      <button
+                        type="button"
+                        className="aurora-btn-ghost"
+                        disabled={actionBusy}
+                        onClick={() => onRejectChange(change.id)}
+                      >
+                        Reject
+                      </button>
+                      <button
+                        type="button"
+                        className="aurora-btn-secondary"
+                        disabled={actionBusy}
+                        onClick={() => onApproveChange(change.id)}
+                      >
+                        Accept
+                      </button>
+                    </div>
+                  </div>
+                  {diffRaw !== undefined ? (
+                    <DiffTable diffText={diffRaw} />
+                  ) : (
+                    <div className="aurora-review-loading">Loading diff…</div>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+
+      <footer className="aurora-review-foot">
+        <button
+          type="button"
+          className="aurora-btn-ghost"
+          disabled={actionBusy}
+          onClick={() => (onRejectAllChanges ? onRejectAllChanges(allIds) : changes.forEach(c => onRejectChange(c.id)))}
+        >
+          {changes.length > 1 ? 'Reject all' : 'Reject'}
+        </button>
+        <button
+          type="button"
+          className="aurora-btn-primary aurora-review-accept-all"
+          disabled={actionBusy}
+          onClick={() => (onApproveAllChanges ? onApproveAllChanges(allIds) : changes.forEach(c => onApproveChange(c.id)))}
+        >
+          <Check size={14} />
+          <span>{changes.length > 1 ? `Accept all (${changes.length})` : 'Accept'}</span>
+        </button>
+      </footer>
+    </section>
+  )
+}
+
 function Message({
   item,
   reduced,
@@ -264,69 +450,18 @@ function Message({
           {detailText && (timedOut || command?.status === 'awaiting_confirmation' || command?.status === 'failed') && (
             <div className="aurora-command-detail">{detailText}</div>
           )}
-          {linkedChanges.length > 1 && (onApproveAllChanges || onRejectAllChanges) && (
-            <div className="aurora-inline-approval-bulk">
-              <div className="aurora-inline-approval-bulk-info">
-                <strong>Pending files ({linkedChanges.length})</strong>
-                <span>{Array.from(new Set(linkedChanges.map(change => change.path))).join(', ')}</span>
-              </div>
-              <div className="aurora-inline-approval-actions">
-                {onRejectAllChanges && (
-                  <button
-                    type="button"
-                    className="aurora-btn-secondary"
-                    disabled={actionBusy}
-                    onClick={() => onRejectAllChanges(linkedChanges.map(change => change.id))}
-                  >
-                    Reject all
-                  </button>
-                )}
-                {onApproveAllChanges && (
-                  <button
-                    type="button"
-                    className="aurora-btn-primary"
-                    disabled={actionBusy}
-                    onClick={() => onApproveAllChanges(linkedChanges.map(change => change.id))}
-                  >
-                    Approve all ({linkedChanges.length})
-                  </button>
-                )}
-              </div>
-            </div>
+          {linkedChanges.length > 0 && (
+            <ReviewChangesCard
+              changes={linkedChanges}
+              diffs={diffs}
+              actionBusy={actionBusy}
+              onLoadDiff={onLoadDiff}
+              onApproveChange={onApproveChange}
+              onRejectChange={onRejectChange}
+              onApproveAllChanges={onApproveAllChanges}
+              onRejectAllChanges={onRejectAllChanges}
+            />
           )}
-          {linkedChanges.map(change => (
-            <div key={change.id} className="aurora-inline-approval">
-              <div className="aurora-inline-approval-head">
-                <strong>Proposed change · {change.path}</strong>
-                <span>{change.kind}</span>
-              </div>
-              {diffs[change.id] !== undefined ? (
-                <DiffTable diffText={diffs[change.id]} />
-              ) : (
-                <button type="button" className="aurora-btn-ghost" onClick={() => onLoadDiff(change.id)}>
-                  Review diff
-                </button>
-              )}
-              <div className="aurora-inline-approval-actions">
-                <button
-                  type="button"
-                  className="aurora-btn-secondary"
-                  disabled={actionBusy}
-                  onClick={() => onRejectChange(change.id)}
-                >
-                  Reject
-                </button>
-                <button
-                  type="button"
-                  className="aurora-btn-primary"
-                  disabled={actionBusy}
-                  onClick={() => onApproveChange(change.id)}
-                >
-                  Approve
-                </button>
-              </div>
-            </div>
-          ))}
         </div>
       </article>
     )

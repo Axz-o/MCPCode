@@ -4621,6 +4621,264 @@
   text-overflow: ellipsis;
 }
 
+/* ── Appearance: Accent Color Swatches ────────────────────────────────── */
+.aurora-accent-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.aurora-accent-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-surface);
+  color: var(--a-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: border-color var(--a-motion-fast), background-color var(--a-motion-fast), color var(--a-motion-fast);
+}
+
+.aurora-accent-pill:hover {
+  background: var(--a-hover);
+  color: var(--a-text);
+}
+
+.aurora-accent-pill.is-selected {
+  border-color: var(--a-accent);
+  background: color-mix(in srgb, var(--a-accent) 14%, var(--a-surface));
+  color: var(--a-text);
+  font-weight: 600;
+}
+
+.aurora-accent-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+}
+
+/* ── Unified Review Changes Card (Chat Timeline) ──────────────────────── */
+.aurora-review-card {
+  margin-top: 10px;
+  border-radius: 13px;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-surface);
+  overflow: hidden;
+}
+
+.aurora-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--a-line);
+}
+
+.aurora-review-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.aurora-review-head-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-frame);
+  color: var(--a-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.aurora-review-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.aurora-review-head-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--a-text);
+}
+
+.aurora-review-head-copy small {
+  font-size: 11.5px;
+  color: var(--a-muted);
+}
+
+.aurora-review-head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.aurora-review-totals {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--a-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.aurora-diff-stat-add {
+  color: #34d399;
+}
+
+.aurora-diff-stat-del {
+  color: #f43f5e;
+}
+
+.aurora-review-counter {
+  font-size: 11.5px;
+  color: var(--a-muted);
+}
+
+.aurora-review-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.aurora-review-item + .aurora-review-item {
+  border-top: 1px solid var(--a-line);
+}
+
+.aurora-review-row-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--a-text);
+  text-align: left;
+  transition: background-color var(--a-motion-fast);
+}
+
+.aurora-review-row-head:hover {
+  background: var(--a-hover);
+}
+
+.aurora-review-kind {
+  font-size: 11.5px;
+  font-weight: 600;
+  min-width: 50px;
+  flex-shrink: 0;
+}
+
+.aurora-review-kind[data-tone='new'] {
+  color: #34d399;
+}
+
+.aurora-review-kind[data-tone='edited'] {
+  color: #f59e0b;
+}
+
+.aurora-review-kind[data-tone='deleted'] {
+  color: #f43f5e;
+}
+
+.aurora-review-path {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--a-mono);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aurora-review-path-dir {
+  color: var(--a-muted);
+}
+
+.aurora-review-path strong {
+  font-weight: 600;
+  color: var(--a-text);
+}
+
+.aurora-review-row-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.aurora-review-chevron {
+  color: var(--a-muted);
+  display: inline-flex;
+  align-items: center;
+}
+
+.aurora-review-row-body {
+  padding: 0 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aurora-review-row-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--a-frame);
+  border: 1px solid var(--a-line);
+}
+
+.aurora-review-row-kind-note {
+  font-family: var(--a-mono);
+  font-size: 11px;
+  color: var(--a-muted);
+}
+
+.aurora-review-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.aurora-review-loading {
+  padding: 10px 12px;
+  font-size: 12px;
+  color: var(--a-muted);
+}
+
+.aurora-review-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 14px;
+  border-top: 1px solid var(--a-line);
+  background: var(--a-frame);
+}
+
+.aurora-review-accept-all {
+  border-radius: 999px;
+  padding: 0 16px;
+  height: 32px;
+  font-weight: 600;
+}
+
 .aurora-diff-bulk-row {
   margin-top: 8px;
   padding-top: 8px;

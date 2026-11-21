@@ -9,6 +9,7 @@ import {
   Server, ShieldCheck, Terminal, X
 } from 'lucide-react'
 import type { AppUpdateInfo, Snapshot, TunnelConfig, TunnelDiagnoseResult, TunnelStatus } from '../api'
+import type { AccentColor } from '../appearance'
 import { MicoAvatar } from '../MicoAvatar'
 import { DiffReviewList } from './DiffReview'
 import type {
@@ -1237,10 +1238,19 @@ const SETTINGS_SEARCH_INDEX: { id: string; tab: SettingsTab; section: string; la
   { id: 'perms', tab: 'permissions', section: 'Approvals', label: 'Project Permissions', keywords: 'permissions read edit delete build test tasks' },
 ]
 
+const ACCENT_CHOICES: { id: AccentColor; label: string; swatch: string }[] = [
+  { id: 'blue', label: 'Blue', swatch: '#2563eb' },
+  { id: 'sage', label: 'Sage', swatch: '#9ec5b5' },
+  { id: 'teal', label: 'Teal', swatch: '#2dd4bf' },
+  { id: 'plum', label: 'Plum', swatch: '#a855f7' },
+  { id: 'graphite', label: 'Graphite', swatch: '#d4d4d8' },
+]
+
 export function AuroraSettingsPage({
   tab,
   onTab,
   theme,
+  accent,
   reduced,
   reducedMotion,
   project,
@@ -1254,6 +1264,7 @@ export function AuroraSettingsPage({
   actionBusy,
   actionNotice,
   onTheme,
+  onAccent,
   onReducedMotion,
   onSaveProviderKey,
   onVerifyProviderKey,
@@ -1276,6 +1287,7 @@ export function AuroraSettingsPage({
   tab: SettingsTab
   onTab: (tab: SettingsTab) => void
   theme: 'dark' | 'light'
+  accent: AccentColor
   reduced: boolean
   reducedMotion: boolean
   project: AuroraProject | null
@@ -1289,6 +1301,7 @@ export function AuroraSettingsPage({
   actionBusy: boolean
   actionNotice: string | null
   onTheme: (value: 'dark' | 'light') => void
+  onAccent: (value: AccentColor) => void
   onReducedMotion: (value: boolean) => void
   onSaveProviderKey: (provider: ProviderId, key: string) => Promise<boolean>
   onVerifyProviderKey: (provider: ProviderId) => Promise<void>
@@ -1616,6 +1629,44 @@ export function AuroraSettingsPage({
                       reduced={reduced}
                       onSelect={() => onTheme('light')}
                     />
+                  </div>
+                </motion.section>
+
+                <motion.section
+                  className="aurora-appearance-group"
+                  initial={reduced ? false : { opacity: 0, y: 10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{
+                    duration: reduced ? 0 : 0.24,
+                    delay: reduced ? 0 : 0.05,
+                    ease: [0.22, 1, 0.36, 1],
+                  }}
+                >
+                  <div className="aurora-settings-group-header">
+                    <h4>Accent color</h4>
+                  </div>
+                  <div className="aurora-settings-card">
+                    <div className="aurora-setting-row">
+                      <div className="aurora-setting-copy">
+                        <span className="aurora-setting-label">Primary button & highlight color</span>
+                        <small>Changes the accent color for primary actions like Accept all and Send.</small>
+                      </div>
+                      <div className="aurora-accent-swatches" role="radiogroup" aria-label="UI accent color">
+                        {ACCENT_CHOICES.map(choice => (
+                          <button
+                            key={choice.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={accent === choice.id}
+                            className={`aurora-accent-pill${accent === choice.id ? ' is-selected' : ''}`}
+                            onClick={() => onAccent(choice.id)}
+                          >
+                            <span className="aurora-accent-dot" style={{ background: choice.swatch }} aria-hidden="true" />
+                            <span>{choice.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 </motion.section>
 

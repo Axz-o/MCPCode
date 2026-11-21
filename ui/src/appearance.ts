@@ -3,7 +3,7 @@ export type ThemePreference = 'system' | 'light' | 'dark'
 export type InterfaceDensity = 'comfortable' | 'compact'
 export type TypeSize = 'standard' | 'large'
 export type MotionIntensity = 'subtle' | 'fluid'
-export type AccentColor = 'blue' | 'teal' | 'plum' | 'graphite'
+export type AccentColor = 'blue' | 'sage' | 'teal' | 'plum' | 'graphite'
 export type ProjectColor = 'slate' | 'blue' | 'teal' | 'amber' | 'rose' | 'violet'
 export type ProjectIconName = 'folder' | 'code' | 'terminal' | 'book' | 'layers'
 
@@ -31,7 +31,7 @@ export const defaultAppearance: AppearanceSettings = {
 const options = {
   style: ['native', 'liquid'], theme: ['system', 'light', 'dark'],
   density: ['comfortable', 'compact'], typeSize: ['standard', 'large'],
-  motionIntensity: ['subtle', 'fluid'], accent: ['blue', 'teal', 'plum', 'graphite'],
+  motionIntensity: ['subtle', 'fluid'], accent: ['blue', 'sage', 'teal', 'plum', 'graphite'],
   defaultProjectColor: ['slate', 'blue', 'teal', 'amber', 'rose', 'violet'],
   defaultProjectIcon: ['folder', 'code', 'terminal', 'book', 'layers'],
 } as const
