@@ -220,6 +220,8 @@ function Message({
   onLoadDiff,
   onApproveChange,
   onRejectChange,
+  onApproveAllChanges,
+  onRejectAllChanges,
 }: {
   item: AuroraMessage
   reduced: boolean
@@ -234,6 +236,8 @@ function Message({
   onLoadDiff: (changeId: number) => void
   onApproveChange: (changeId: number) => void
   onRejectChange: (changeId: number) => void
+  onApproveAllChanges?: (changeIds: number[]) => void
+  onRejectAllChanges?: (changeIds: number[]) => void
 }) {
   if (item.role === 'user') {
     const timedOut = isBridgeWaitTimedOut(command, nowMs)
@@ -259,6 +263,36 @@ function Message({
           </div>
           {detailText && (timedOut || command?.status === 'awaiting_confirmation' || command?.status === 'failed') && (
             <div className="aurora-command-detail">{detailText}</div>
+          )}
+          {linkedChanges.length > 1 && (onApproveAllChanges || onRejectAllChanges) && (
+            <div className="aurora-inline-approval-bulk">
+              <div className="aurora-inline-approval-bulk-info">
+                <strong>Pending files ({linkedChanges.length})</strong>
+                <span>{Array.from(new Set(linkedChanges.map(change => change.path))).join(', ')}</span>
+              </div>
+              <div className="aurora-inline-approval-actions">
+                {onRejectAllChanges && (
+                  <button
+                    type="button"
+                    className="aurora-btn-secondary"
+                    disabled={actionBusy}
+                    onClick={() => onRejectAllChanges(linkedChanges.map(change => change.id))}
+                  >
+                    Reject all
+                  </button>
+                )}
+                {onApproveAllChanges && (
+                  <button
+                    type="button"
+                    className="aurora-btn-primary"
+                    disabled={actionBusy}
+                    onClick={() => onApproveAllChanges(linkedChanges.map(change => change.id))}
+                  >
+                    Approve all ({linkedChanges.length})
+                  </button>
+                )}
+              </div>
+            </div>
           )}
           {linkedChanges.map(change => (
             <div key={change.id} className="aurora-inline-approval">
@@ -425,6 +459,8 @@ export function ConversationView({
   onLoadDiff,
   onApproveChange,
   onRejectChange,
+  onApproveAllChanges,
+  onRejectAllChanges,
   onRetry,
   onProjectOpen,
   onAddProject,
@@ -455,6 +491,8 @@ export function ConversationView({
   onLoadDiff: (changeId: number) => void
   onApproveChange: (changeId: number) => void
   onRejectChange: (changeId: number) => void
+  onApproveAllChanges?: (changeIds: number[]) => void
+  onRejectAllChanges?: (changeIds: number[]) => void
   onRetry: () => void
   onProjectOpen: () => void
   onAddProject: () => void
@@ -647,6 +685,8 @@ export function ConversationView({
                 onLoadDiff={onLoadDiff}
                 onApproveChange={onApproveChange}
                 onRejectChange={onRejectChange}
+                onApproveAllChanges={onApproveAllChanges}
+                onRejectAllChanges={onRejectAllChanges}
               />
             ))}
             {activeWorkingCommand && (

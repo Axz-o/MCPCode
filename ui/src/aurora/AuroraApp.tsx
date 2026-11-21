@@ -54,7 +54,7 @@ const bottomRailItems: { id: 'help' | 'settings'; label: string; Icon: typeof Se
 ]
 
 const defaultMeta: AuroraWorkspaceMeta = {
-  version: '0.1.1',
+  version: '0.1.2',
   serverState: 'stopped',
   endpoint: null,
   port: null,
@@ -124,7 +124,7 @@ export default function AuroraApp() {
     void checkUpdates()
   }, [checkUpdates])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
-  const [appVersion, setAppVersion] = useState('0.1.1')
+  const [appVersion, setAppVersion] = useState('0.1.2')
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [inspectorOpen, setInspectorOpen] = useState(false)
@@ -1184,6 +1184,8 @@ export default function AuroraApp() {
                   onLoadDiff={id => void loadDiff(id)}
                   onApproveChange={id => void approveChange(id)}
                   onRejectChange={id => void rejectChange(id)}
+                  onApproveAllChanges={ids => void approveAllChanges(ids)}
+                  onRejectAllChanges={ids => void rejectAllChanges(ids)}
                   onRetry={() => void refresh()}
                   onProjectOpen={() => selectRail('projects')}
                   onAddProject={() => void addProject()}
