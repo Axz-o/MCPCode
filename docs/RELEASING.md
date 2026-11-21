@@ -1,6 +1,19 @@
 # Releasing MCP Code
 
-This guide describes the release workflow for **MCP Code**, tailored for a single-maintainer Windows desktop + Python sidecar project.
+This guide describes the PR, changelog, and release workflow for **MCP Code**, tailored for a single-maintainer Windows desktop + Python sidecar project.
+
+## 0. Pull requests & commit history
+
+Keep the **Code** tab clean and readable (one clear summary + clickable `#PR` number per change):
+
+1. Work on a short-lived branch (for example, `fix/tunnel-startup` or `feat/accent-colors`) and open a separate PR for each cohesive change.
+2. Use short, specific PR titles that describe the user-visible outcome, such as:
+   - `Fix Secure Tunnel startup after restart`
+   - `Add accent colors to Appearance settings`
+   - `Document the MCP Code release process`
+3. Keep code, tests, and the `changelog.d/<name>.md` fragment together in the same PR.
+4. Merge with **Squash and merge** using **Pull request title** as the default commit title (configured in repository settings as `PR_TITLE`).
+5. Before clicking **Confirm squash and merge**, verify the commit title preview matches `<Description> (#<number>)` with the real PR number.
 
 ## 1. Prepare the release PR
 
