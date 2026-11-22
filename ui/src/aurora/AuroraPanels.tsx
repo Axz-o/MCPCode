@@ -22,8 +22,8 @@ import {
 } from './profile'
 
 const REPO_URL = 'https://github.com/Axz-o/MCPCode'
-const GUIDES_URL = 'https://axz-o.github.io/MCPCode-site/guides/'
-const CONNECT_CHATGPT_GUIDE_URL = 'https://axz-o.github.io/MCPCode-site/guides/connect-chatgpt/'
+const GUIDES_URL = 'https://axz-o.github.io/MCPCode/guides/'
+const CONNECT_CHATGPT_GUIDE_URL = 'https://axz-o.github.io/MCPCode/guides/connect-chatgpt/'
 const CHATGPT_PLUGINS_URL = 'https://chatgpt.com/plugins'
 const TUNNEL_GUIDE_URL = 'https://developers.openai.com/api/docs/guides/secure-mcp-tunnels'
 const TUNNEL_RUNTIME_KEYS_URL = 'https://platform.openai.com/settings/organization/tunnels'

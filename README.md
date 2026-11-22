@@ -8,11 +8,11 @@
 
 [![CI](https://github.com/Axz-o/MCPCode/actions/workflows/tests.yml/badge.svg)](https://github.com/Axz-o/MCPCode/actions/workflows/tests.yml)
 [![Website](https://github.com/Axz-o/MCPCode/actions/workflows/deploy-website.yml/badge.svg)](https://github.com/Axz-o/MCPCode/actions/workflows/deploy-website.yml)
-[![Release](https://img.shields.io/badge/release-v0.1.3--alpha-10b981?style=flat-square)](https://github.com/Axz-o/MCPCode/releases/tag/v0.1.3-alpha)
+[![Release](https://img.shields.io/badge/release-v0.2.0-10b981?style=flat-square)](https://github.com/Axz-o/MCPCode/releases/tag/v0.2.0)
 [![Platform](https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/Axz-o/MCPCode/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6366f1?style=flat-square)](LICENSE)
 
-[**Website**](https://axz-o.github.io/MCPCode-site/) · [**Download**](https://github.com/Axz-o/MCPCode/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Setup Guide**](docs/SETUP.md)
+[**Website**](https://axz-o.github.io/MCPCode/) · [**Download**](https://github.com/Axz-o/MCPCode/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Setup Guide**](docs/SETUP.md)
 
 </div>
 

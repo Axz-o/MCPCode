@@ -32,13 +32,15 @@ interface ChangelogEntry {
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
     version: "0.2.0",
-    date: "Upcoming",
+    date: "2026-11-22",
     tag: "v0.2.0",
     sections: [
       {
         label: "Added",
         items: [
-          "Post-update What’s New changelog modal shown automatically after upgrading an existing installation.",
+          "Google Gemini provider support in API Mode with model selection, 503 retry, and distinct 503/429/timeout messages.",
+          "Post-update What’s New changelog modal and in-app updater download/launch support.",
+          "Docked Review changes bar above the chat composer with single-file Accept/Reject buttons and Markdown chat formatting.",
           "Changelog page on the MCP Code website.",
         ],
       },
@@ -47,6 +49,7 @@ const CHANGELOG_ENTRIES: ChangelogEntry[] = [
         items: [
           "Circular color swatch picker for UI Accent color in Settings → Appearance.",
           "Refined project customization popover with folder path display and one-click path copy.",
+          "Edge-aware hover tooltips with keyboard shortcut badges.",
         ],
       },
     ],
