@@ -316,11 +316,11 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
                         <div className="relative h-28 overflow-hidden border-b border-white/[0.07]">
                           <img
                             src={withBasePath("/screenshots/mico-chat.png")}
-                            alt="MCP Code v0.1.0 Alpha"
+                            alt={`MCP Code ${SITE_CONFIG.releaseTag}`}
                             className="w-full h-full object-cover object-top opacity-90 group-hover:scale-[1.03] transition-transform duration-300"
                           />
                           <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-[#0d0e12]/90 border border-white/[0.12] text-[10px] font-medium text-sky-300">
-                            v{SITE_CONFIG.version} {SITE_CONFIG.stage}
+                            {SITE_CONFIG.releaseTag}
                           </span>
                         </div>
                         <div className="p-3">

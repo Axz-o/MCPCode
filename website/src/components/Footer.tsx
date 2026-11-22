@@ -78,7 +78,7 @@ export function Footer() {
               <BookOpen className="h-3.5 w-3.5" />
               Setup guide
             </Link>
-            <DownloadButton label="Download v0.1 Alpha" compact />
+            <DownloadButton label={`Download ${SITE_CONFIG.releaseTag}`} compact />
           </div>
         </div>
 
@@ -134,7 +134,7 @@ export function Footer() {
 
           <div className="relative z-10 mb-2 flex w-full flex-col items-center justify-between gap-2 text-[10px] text-[#555861] sm:flex-row">
             <span>© {new Date().getFullYear()} AX Labs</span>
-            <span className="hidden sm:inline">MCP Code · v0.1.0 Alpha</span>
+            <span className="hidden sm:inline">MCP Code · {SITE_CONFIG.releaseTag}</span>
             <span className="hidden sm:inline">Local MCP · Secure Tunnel · Approvals</span>
           </div>
         </div>

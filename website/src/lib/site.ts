@@ -27,7 +27,7 @@ const resolvedSiteUrl = (
 export const SITE_CONFIG = {
   name: "MCP Code",
   version: "0.2.0",
-  stage: "beta",
+  stage: "",
   releaseTag: "v0.2.0",
   tagline: "Local-first AI workspace with approval-gated edits.",
   description:

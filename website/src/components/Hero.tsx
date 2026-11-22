@@ -52,7 +52,7 @@ export function Hero() {
           className="inline-flex items-center gap-2.5 px-2 py-1.5 rounded-full border border-white/[0.1] bg-white/[0.035] mb-7 shadow-[0_10px_30px_rgba(0,0,0,0.28)]"
         >
           <span className="px-2.5 py-1 rounded-full bg-[#f0f0f4] text-[#0d0e12] text-[10px] font-bold tracking-[0.08em] uppercase">
-            0.1 Alpha
+            Latest
           </span>
           <span className="text-[11px] sm:text-xs font-medium text-[#b4b7c2] pr-2">
             {release.tag ?? SITE_CONFIG.releaseTag} · Windows 11
@@ -90,7 +90,7 @@ export function Hero() {
           transition={{ duration: 0.4, delay: 0.14, ease: [0.16, 1, 0.3, 1] }}
           className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto mb-8"
         >
-          <DownloadButton label="Download v0.1 Alpha" />
+          <DownloadButton label={`Download ${release.tag ?? SITE_CONFIG.releaseTag}`} />
           <Link
             href="/guides/connect-chatgpt/"
             className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-full border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.07] text-[#f0f0f4] text-sm font-medium transition-colors"
