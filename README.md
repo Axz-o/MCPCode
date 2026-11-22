@@ -16,7 +16,7 @@ Connect ChatGPT Web (via Local MCP and Secure Tunnel) or direct API models to yo
 [![Protocol](https://img.shields.io/badge/MCP-Streamable%20HTTP-161920?style=flat-square)](mcp_code/server.py)
 [![License](https://img.shields.io/badge/License-MIT-6366f1?style=flat-square)](LICENSE)
 
-[Website](https://axz-o.github.io/MCPCode-site/) · [Setup Guide](docs/SETUP.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Security](docs/SECURITY.md) · [Releases](https://github.com/Axz-o/MCPCode/releases)
+[Website](https://axz-o.github.io/MCPCode-site/) · [Setup Guide](docs/SETUP.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Security](docs/SECURITY.md) · [Changelog](CHANGELOG.md) · [Releases](https://github.com/Axz-o/MCPCode/releases)
 
 </div>
 
