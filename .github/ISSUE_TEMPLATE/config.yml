@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security & Local Data
+    url: https://github.com/Axz-o/MCPCode/blob/main/docs/SECURITY.md
+    about: Read how MCP Code handles permissions, local storage, and credentials.
+  - name: Setup & Troubleshooting
+    url: https://github.com/Axz-o/MCPCode/blob/main/docs/TROUBLESHOOTING.md
+    about: Check common fixes for Local MCP, Secure Tunnel, and ChatGPT pairing before opening an issue.
