@@ -15,4 +15,4 @@
 
 - **Loopback only**: Local MCP binds strictly to `127.0.0.1` (default port `8765`) and requires the local Bearer token on `/mcp`.
 - **Secret storage**: OpenAI/Anthropic API keys and the **Tunnel Runtime API Key** are stored via Windows secure credential storage, never in plaintext repository files.
-- **External links**: the desktop shell restricts external URL opening to HTTPS links on trusted domains (`chatgpt.com`, `github.com`, `axz-o.github.io`, `platform.openai.com`, `developers.openai.com`).
+- **External links**: the desktop shell restricts external URL opening to HTTPS links on trusted domains (`chatgpt.com`, `github.com`, `axz-o.github.io`, `ax-labs.github.io`, `platform.openai.com`, `developers.openai.com`).

@@ -27,6 +27,10 @@ from .tasks import TaskRunner, detect
 MAX_REQUEST = 2_500_000
 RELEASES_API_URL = "https://api.github.com/repos/Axz-o/MCPCode/releases?per_page=5"
 RELEASES_PAGE_URL = "https://github.com/Axz-o/MCPCode/releases"
+ALLOWED_DOWNLOAD_PREFIXES = (
+    "https://github.com/Axz-o/MCPCode/releases/download/",
+    "https://github.com/ax-labs/MCPCode/releases/download/",
+)
 
 
 def _parse_semver(tag: str) -> tuple[int, int, int, int]:
@@ -288,7 +292,7 @@ class DesktopBridge:
 
     def launch_app_update(self, download_url: str) -> dict[str, Any]:
         clean_url = str(download_url or "").strip()
-        if not clean_url.startswith("https://github.com/Axz-o/MCPCode/releases/download/"):
+        if not clean_url.startswith(ALLOWED_DOWNLOAD_PREFIXES):
             raise ValueError("Unsupported update download URL")
         filename = Path(urllib.parse.urlparse(clean_url).path).name
         if not filename or not (filename.endswith("-setup.exe") or filename.endswith(".msi")):

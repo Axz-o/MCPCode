@@ -63,3 +63,30 @@ def test_check_app_update_handles_http_404_cleanly(tmp_path) -> None:
     assert res["checked"] is False
     assert res["update_available"] is False
     assert res["error"]
+
+
+def test_launch_app_update_accepts_personal_and_org_repos_and_blocks_others(tmp_path) -> None:
+    bridge = DesktopBridge(Service(Store(tmp_path / "state.sqlite3")))
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    for valid_url in (
+        "https://github.com/Axz-o/MCPCode/releases/download/v0.2.0/MCP.Code_0.2.0_x64-setup.exe",
+        "https://github.com/ax-labs/MCPCode/releases/download/v0.2.0/MCP.Code_0.2.0_x64-setup.exe",
+    ):
+        with patch("urllib.request.urlopen", return_value=FakeResp(b"MZ")), patch("os.startfile", create=True):
+            res = bridge.dispatch("launch_app_update", {"download_url": valid_url})
+        assert res["launched"] is True
+
+    try:
+        bridge.dispatch(
+            "launch_app_update",
+            {"download_url": "https://github.com/other/MCPCode/releases/download/v0.2.0/MCP.Code_0.2.0_x64-setup.exe"},
+        )
+        raise AssertionError("Expected untrusted download URL to raise ValueError")
+    except ValueError as exc:
+        assert "Unsupported update download URL" in str(exc)

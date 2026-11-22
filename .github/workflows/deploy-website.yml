@@ -1,0 +1,96 @@
+name: Deploy Website to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('website-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: "website/package-lock.json"
+
+      - name: Configure GitHub Pages
+        id: pages
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
+
+      - name: Resolve Pages URL and basePath
+        id: resolve_pages
+        shell: bash
+        run: |
+          base_path="${{ steps.pages.outputs.base_path }}"
+          origin="${{ steps.pages.outputs.origin }}"
+          if [ -z "$base_path" ]; then
+            base_path="/${GITHUB_REPOSITORY#*/}"
+          fi
+          if [ -z "$origin" ]; then
+            owner_lc="$(echo "${GITHUB_REPOSITORY%%/*}" | tr '[:upper:]' '[:lower:]')"
+            origin="https://${owner_lc}.github.io"
+          fi
+          echo "base_path=${base_path}" >> "$GITHUB_OUTPUT"
+          echo "site_url=${origin}${base_path}" >> "$GITHUB_OUTPUT"
+
+      - name: Install website dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Typecheck website
+        working-directory: website
+        run: npx tsc --noEmit
+
+      - name: Run website tests
+        working-directory: website
+        run: npm test
+
+      - name: Build static site
+        working-directory: website
+        env:
+          NEXT_PUBLIC_BASE_PATH: ${{ steps.resolve_pages.outputs.base_path }}
+          NEXT_PUBLIC_SITE_URL: ${{ steps.resolve_pages.outputs.site_url }}
+          NEXT_PUBLIC_GITHUB_REPO: ${{ github.repository }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
+        run: npm run build
+
+      - name: Upload Pages artifact
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: website/out
+
+  deploy:
+    if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

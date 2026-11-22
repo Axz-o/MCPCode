@@ -148,9 +148,13 @@ export default function AuroraApp() {
   async function installAppUpdate() {
     if (!updateInfo || installingUpdate) return
     const target = updateInfo.download_url || updateInfo.release_url
+    const allowedReleasePrefixes = [
+      'https://github.com/Axz-o/MCPCode/releases/download/',
+      'https://github.com/ax-labs/MCPCode/releases/download/',
+    ]
     if (
       updateInfo.download_url &&
-      updateInfo.download_url.startsWith('https://github.com/Axz-o/MCPCode/releases/download/')
+      allowedReleasePrefixes.some(prefix => updateInfo.download_url?.startsWith(prefix))
     ) {
       setInstallingUpdate(true)
       try {
