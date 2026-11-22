@@ -240,26 +240,26 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
                       <span className="min-w-0"><strong className="block text-sm font-semibold text-[#f0f0f4]">{latestGuide.title}</strong><span className="block mt-1 text-xs text-[#a8aab4]">{latestGuide.readingTime} · Complete setup guide</span></span>
                       <ArrowRight className="w-4 h-4 shrink-0 text-[#9496a0] group-hover:translate-x-0.5 transition-transform" />
                     </Link>}
-                    <div className="px-3.5 pt-3 pb-1 text-[11px] font-medium text-[#a8aab4]">Jump to a step</div>
+                    <div className="px-3.5 pt-3 pb-1 text-[11px] font-medium text-[#a8aab4]">Popular guides</div>
                     <div className="space-y-0.5">
                       {[
                         {
-                          title: "1. Start Local MCP (:8765)",
-                          desc: "Enable the local workspace server in Settings → Connections.",
-                          href: "/guides/connect-chatgpt/#step-1-install-and-start-local-mcp",
-                          Icon: BookOpen,
-                        },
-                        {
-                          title: "2. Open Secure Tunnel & Add Connector",
-                          desc: "Validate tunnel-client.exe and paste /mcp into ChatGPT Web.",
-                          href: "/guides/connect-chatgpt/#step-2-configure-and-start-secure-tunnel",
+                          title: "API Mode & Google Gemini",
+                          desc: "Use OpenAI, Anthropic, xAI, and Gemini keys with workspace tools.",
+                          href: "/guides/api-mode-providers/",
                           Icon: Terminal,
                         },
                         {
-                          title: "3. Pair Mico & Troubleshoot",
-                          desc: "Connect ChatGPT widget, pairing codes, and common fixes.",
-                          href: "/guides/connect-chatgpt/#troubleshooting",
+                          title: "Reviewing Diffs & Permissions",
+                          desc: "Docked single-file Accept/Reject controls and project safety toggles.",
+                          href: "/guides/reviewing-and-approving-diffs/",
                           Icon: ShieldCheck,
+                        },
+                        {
+                          title: "Troubleshooting MCP & Tunnels",
+                          desc: "Fix port 8765 conflicts, tunnel diagnostics, and update checks.",
+                          href: "/guides/troubleshooting-mcp-and-tunnel/",
+                          Icon: BookOpen,
                         },
                       ].map((row) => {
                         const RowIcon = row.Icon;

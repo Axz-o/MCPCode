@@ -66,7 +66,7 @@ export type MicoBridgeStatus = {
   pairing: MicoPairing | null
   commands: MicoCommand[]
 }
-export type ProviderId = 'openai' | 'anthropic' | 'xai'
+export type ProviderId = 'openai' | 'anthropic' | 'xai' | 'gemini'
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type AIModelSpec = {
   id: string
@@ -110,7 +110,7 @@ export function readWorkspaceMeta(snapshot: Snapshot): AuroraWorkspaceMeta {
     ? snapshot.tasks.filter(item => item.status === 'pending').length
     : 0
   return {
-    version: snapshot.version || '0.1.0',
+    version: snapshot.version || '0.2.0',
     serverState: snapshot.server?.state ?? 'stopped',
     endpoint: snapshot.server?.endpoint ?? null,
     port: snapshot.server?.port ?? null,

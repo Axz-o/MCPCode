@@ -148,7 +148,7 @@ export function addedProjectId(value: unknown): number | null {
 const nowIso = () => new Date().toISOString()
 
 const state = {
-  version: '0.1.0',
+  version: '0.2.0',
   nextProjectId: 3,
   nextMessageId: 100,
   nextCommandId: 2,
@@ -270,11 +270,19 @@ const state = {
         id: 2,
         project_id: 1,
         role: 'assistant',
-        content:
-          'I updated `AuroraTooltip.tsx` and staged follow-up edits in `aurora.css` and `ConversationView.tsx`. Approve the remaining proposals in **Approvals** to write them to disk.',
-        model: 'gpt-5-codex',
+        content: [
+          '### Summary',
+          '',
+          'Applied the **AuroraTooltip** spacing update and staged two follow-up edits in the docked review queue:',
+          '',
+          '- `ui/src/aurora/aurora.css` — tightened card borders and transition timing',
+          '- `ui/src/aurora/ConversationView.tsx` — smooth bottom-scroll behavior',
+          '',
+          'Accept or reject each file individually above the composer.',
+        ].join('\n'),
+        model: 'gemini-3.5-flash-lite',
         command_id: 'cmd-demo-1',
-        created_at: '2026-11-16T20:10:12Z',
+        created_at: '2026-11-22T15:10:12Z',
       },
     ],
     2: [
@@ -326,6 +334,21 @@ const state = {
         available: true,
         models: [
           { id: 'claude-sonnet-4', label: 'Claude Sonnet 4', efforts: ['low', 'medium', 'high'], default_effort: 'medium' },
+        ],
+      },
+      {
+        id: 'gemini',
+        label: 'Google (Gemini)',
+        configured: true,
+        source: 'secure_store',
+        env_var: 'GEMINI_API_KEY',
+        available: true,
+        models: [
+          { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', efforts: [], default_effort: null },
+          { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: [], default_effort: null },
+          { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', efforts: [], default_effort: null },
+          { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash-Lite', efforts: [], default_effort: null },
+          { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', efforts: [], default_effort: null },
         ],
       },
     ],

@@ -20,22 +20,17 @@ const footerGroups = [
     links: [
       { label: "All guides", href: "/guides/" },
       { label: "Connect to ChatGPT", href: "/guides/connect-chatgpt/" },
-      {
-        label: "Secure Tunnel setup",
-        href: "/guides/connect-chatgpt/#step-2-configure-and-start-secure-tunnel",
-      },
-      {
-        label: "Troubleshooting",
-        href: "/guides/connect-chatgpt/#troubleshooting",
-      },
+      { label: "API Mode & Gemini", href: "/guides/api-mode-providers/" },
+      { label: "Reviewing diffs", href: "/guides/reviewing-and-approving-diffs/" },
+      { label: "Troubleshooting", href: "/guides/troubleshooting-mcp-and-tunnel/" },
     ],
   },
   {
     title: "Workspace",
     links: [
       { label: "Local MCP", href: "/guides/connect-chatgpt/#step-1-install-and-start-local-mcp" },
-      { label: "Approvals", href: "/#workflow" },
-      { label: "Project permissions", href: "/#workflow" },
+      { label: "Approvals", href: "/guides/reviewing-and-approving-diffs/" },
+      { label: "Project permissions", href: "/guides/reviewing-and-approving-diffs/#1-per-project-permissions" },
       { label: "Mico pairing", href: "/guides/connect-chatgpt/" },
     ],
   },

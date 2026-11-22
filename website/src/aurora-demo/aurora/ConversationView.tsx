@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, Copy, File, FileCode2, FileJson, FileText, Folder, KeyRound, Link2 } from 'lucide-react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, File, FileCode2, FileDiff, FileJson, FileText, Folder, KeyRound, Link2, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Liquid } from 'liquid-gooey'
 import { ThinkingOrb } from 'thinking-orbs'
 import { MicoAvatar } from '../MicoAvatar'
-import { DiffTable } from './DiffReview'
+import { DiffTable, parseUnifiedDiff } from './DiffReview'
 import type {
   AuroraChange, AuroraMessage, AuroraProject, ChatStatus, MicoBridgeStatus, MicoCommand
 } from './data'
@@ -30,23 +30,213 @@ function commandStatusLabel(status: MicoCommand['status']): { label: string; ton
   }
 }
 
-function renderRichMessageText(text: string) {
-  const parts = text.split(/(```[\s\S]*?```)/g)
-  return parts.map((part, idx) => {
-    if (part.startsWith('```') && part.endsWith('```') && part.length >= 6) {
-      const inner = part.slice(3, -3).replace(/^[a-zA-Z0-9_-]+\r?\n/, '')
-      return (
-        <pre key={idx} className="aurora-code-block">
-          <code>{inner}</code>
-        </pre>
-      )
+function isSafeExternalHref(raw: string): boolean {
+  try {
+    const parsed = new URL(raw)
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' || parsed.protocol === 'mailto:'
+  } catch {
+    return false
+  }
+}
+
+function renderInlineMarkdownSegments(text: string, keyPrefix: string): ReactNode[] {
+  const nodes: ReactNode[] = []
+  const tokenRe =
+    /(\[([^\]]+)\]\(([^)\s]+)\)|\*\*\*([^*\n]+?)\*\*\*|\*\*([^*\n]+?)\*\*|__([^_\n]+?)__|~~([^~\n]+?)~~|\*([^*\s](?:[^*\n]*?[^*\s])?)\*|(?:^|(?<=[\s([{"']))_([^_\s](?:[^_\n]*?[^_\s])?)_(?=$|[\s.,!?:;)\]}"']))/g
+  let lastIdx = 0
+  let match: RegExpExecArray | null
+  let tokenIdx = 0
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIdx) {
+      nodes.push(text.slice(lastIdx, match.index))
     }
-    if (!part) return null
-    return (
-      <p key={idx} className="aurora-message-paragraph">
-        {part}
+    const key = `${keyPrefix}-t${tokenIdx++}`
+    if (match[2] !== undefined && match[3] !== undefined) {
+      const label = match[2]
+      const href = match[3]
+      if (isSafeExternalHref(href)) {
+        nodes.push(
+          <a key={key} className="aurora-md-link" href={href} target="_blank" rel="noreferrer">
+            {label}
+          </a>
+        )
+      } else {
+        nodes.push(match[0])
+      }
+    } else if (match[4] !== undefined) {
+      nodes.push(<strong key={key}><em>{match[4]}</em></strong>)
+    } else if (match[5] !== undefined) {
+      nodes.push(<strong key={key}>{match[5]}</strong>)
+    } else if (match[6] !== undefined) {
+      nodes.push(<strong key={key}>{match[6]}</strong>)
+    } else if (match[7] !== undefined) {
+      nodes.push(<del key={key}>{match[7]}</del>)
+    } else if (match[8] !== undefined) {
+      nodes.push(<em key={key}>{match[8]}</em>)
+    } else if (match[9] !== undefined) {
+      nodes.push(<em key={key}>{match[9]}</em>)
+    }
+    lastIdx = match.index + match[0].length
+  }
+  if (lastIdx < text.length) {
+    nodes.push(text.slice(lastIdx))
+  }
+  return nodes
+}
+
+function renderInlineMarkdown(text: string, keyPrefix: string): ReactNode[] {
+  const parts = text.split(/(`[^`\n]+`)/g)
+  const out: ReactNode[] = []
+  parts.forEach((part, idx) => {
+    if (!part) return
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      out.push(
+        <code key={`${keyPrefix}-c${idx}`} className="aurora-md-code">
+          {part.slice(1, -1)}
+        </code>
+      )
+      return
+    }
+    out.push(...renderInlineMarkdownSegments(part, `${keyPrefix}-s${idx}`))
+  })
+  return out
+}
+
+function renderMarkdownBlocks(chunk: string, keyPrefix: string): ReactNode[] {
+  const lines = chunk.replace(/\r\n/g, '\n').split('\n')
+  const blocks: ReactNode[] = []
+  let i = 0
+  let blockIdx = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (!line.trim()) {
+      i++
+      continue
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.+?)\s*#*\s*$/)
+    if (headingMatch) {
+      const level = headingMatch[1].length
+      const content = renderInlineMarkdown(headingMatch[2], `${keyPrefix}-h${blockIdx}`)
+      const key = `${keyPrefix}-b${blockIdx++}`
+      if (level === 1) blocks.push(<h1 key={key} className="aurora-md-h" data-level="1">{content}</h1>)
+      else if (level === 2) blocks.push(<h2 key={key} className="aurora-md-h" data-level="2">{content}</h2>)
+      else if (level === 3) blocks.push(<h3 key={key} className="aurora-md-h" data-level="3">{content}</h3>)
+      else blocks.push(<h4 key={key} className="aurora-md-h" data-level="4">{content}</h4>)
+      i++
+      continue
+    }
+
+    if (/^(?:-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+      blocks.push(<hr key={`${keyPrefix}-b${blockIdx++}`} className="aurora-md-hr" />)
+      i++
+      continue
+    }
+
+    if (/^>\s?/.test(line)) {
+      const quoteLines: string[] = []
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^>\s?/, ''))
+        i++
+      }
+      const key = `${keyPrefix}-b${blockIdx++}`
+      blocks.push(
+        <blockquote key={key} className="aurora-md-quote">
+          {quoteLines.map((qLine, qi) => (
+            <span key={qi}>
+              {qi > 0 && <br />}
+              {renderInlineMarkdown(qLine, `${key}-q${qi}`)}
+            </span>
+          ))}
+        </blockquote>
+      )
+      continue
+    }
+
+    if (/^\s*[-*•]\s+/.test(line)) {
+      const items: string[] = []
+      while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*•]\s+/, ''))
+        i++
+      }
+      const key = `${keyPrefix}-b${blockIdx++}`
+      blocks.push(
+        <ul key={key} className="aurora-md-list">
+          {items.map((item, li) => (
+            <li key={li}>{renderInlineMarkdown(item, `${key}-li${li}`)}</li>
+          ))}
+        </ul>
+      )
+      continue
+    }
+
+    if (/^\s*\d+[.)]\s+/.test(line)) {
+      const items: string[] = []
+      while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+[.)]\s+/, ''))
+        i++
+      }
+      const key = `${keyPrefix}-b${blockIdx++}`
+      blocks.push(
+        <ol key={key} className="aurora-md-list aurora-md-ol">
+          {items.map((item, li) => (
+            <li key={li}>{renderInlineMarkdown(item, `${key}-oli${li}`)}</li>
+          ))}
+        </ol>
+      )
+      continue
+    }
+
+    const paraLines: string[] = []
+    while (
+      i < lines.length &&
+      lines[i].trim() !== '' &&
+      !/^(#{1,4})\s+/.test(lines[i]) &&
+      !/^(?:-{3,}|\*{3,}|_{3,})\s*$/.test(lines[i]) &&
+      !/^>\s?/.test(lines[i]) &&
+      !/^\s*[-*•]\s+/.test(lines[i]) &&
+      !/^\s*\d+[.)]\s+/.test(lines[i])
+    ) {
+      paraLines.push(lines[i])
+      i++
+    }
+    const key = `${keyPrefix}-b${blockIdx++}`
+    blocks.push(
+      <p key={key} className="aurora-message-paragraph">
+        {paraLines.map((pLine, pi) => (
+          <span key={pi}>
+            {pi > 0 && <br />}
+            {renderInlineMarkdown(pLine, `${key}-p${pi}`)}
+          </span>
+        ))}
       </p>
     )
+  }
+
+  return blocks
+}
+
+function renderRichMessageText(text: string): ReactNode[] {
+  const parts = text.split(/(```[\s\S]*?(?:```|$))/g)
+  return parts.flatMap<ReactNode>((part, idx) => {
+    if (part.startsWith('```')) {
+      const closed = part.endsWith('```') && part.length >= 6
+      const body = closed ? part.slice(3, -3) : part.slice(3)
+      const langMatch = body.match(/^([a-zA-Z0-9_+-]+)\r?\n([\s\S]*)$/)
+      const lang = langMatch ? langMatch[1] : null
+      const code = (langMatch ? langMatch[2] : body.replace(/^\r?\n/, '')).replace(/\n$/, '')
+      return [
+        <div key={`code-${idx}`} className="aurora-code-wrap">
+          {lang && <div className="aurora-code-lang">{lang}</div>}
+          <pre className="aurora-code-block">
+            <code>{code}</code>
+          </pre>
+        </div>,
+      ]
+    }
+    if (!part) return []
+    return renderMarkdownBlocks(part, `md-${idx}`)
   })
 }
 
@@ -98,7 +288,6 @@ function AssistantBubble({
           onClick={() => {
             if (visibleCount < text.length) setVisibleCount(text.length)
           }}
-          title={visibleCount < text.length ? 'Click to reveal full message' : undefined}
         >
           {renderRichMessageText(shownText)}
         </div>
@@ -206,6 +395,246 @@ function AppliedChangesCard({
   )
 }
 
+function changeKindMeta(kind: string): { label: string; tone: 'new' | 'edited' | 'deleted' } {
+  const normalized = kind.toLowerCase()
+  if (normalized === 'create' || normalized === 'new' || normalized === 'mkdir') {
+    return { label: 'New', tone: 'new' }
+  }
+  if (normalized === 'delete' || normalized === 'remove') {
+    return { label: 'Deleted', tone: 'deleted' }
+  }
+  return { label: 'Edited', tone: 'edited' }
+}
+
+function splitFilePath(path: string): { dir: string; name: string } {
+  const normalized = path.replace(/\\/g, '/')
+  const idx = normalized.lastIndexOf('/')
+  if (idx === -1) return { dir: '', name: normalized }
+  return { dir: normalized.slice(0, idx + 1), name: normalized.slice(idx + 1) }
+}
+
+function ReviewChangesCard({
+  changes,
+  diffs,
+  actionBusy,
+  docked = false,
+  onLoadDiff,
+  onApproveChange,
+  onRejectChange,
+  onApproveAllChanges,
+  onRejectAllChanges,
+}: {
+  changes: AuroraChange[]
+  diffs: Record<number, string>
+  actionBusy: boolean
+  docked?: boolean
+  onLoadDiff: (changeId: number) => void
+  onApproveChange: (changeId: number) => void
+  onRejectChange: (changeId: number) => void
+  onApproveAllChanges?: (changeIds: number[]) => void
+  onRejectAllChanges?: (changeIds: number[]) => void
+}) {
+  const [dockCollapsed, setDockCollapsed] = useState(false)
+  const [expandedIds, setExpandedIds] = useState<Record<number, boolean>>(() =>
+    !docked && changes[0] ? { [changes[0].id]: true } : {}
+  )
+
+  useEffect(() => {
+    for (const change of changes) {
+      if (expandedIds[change.id] && diffs[change.id] === undefined) {
+        onLoadDiff(change.id)
+      }
+    }
+  }, [changes, diffs, expandedIds, onLoadDiff])
+
+  function toggleRow(changeId: number) {
+    const nextOpen = !expandedIds[changeId]
+    setExpandedIds(current => ({ ...current, [changeId]: nextOpen }))
+    if (nextOpen && diffs[changeId] === undefined) {
+      onLoadDiff(changeId)
+    }
+  }
+
+  let totalAdditions = 0
+  let totalDeletions = 0
+  const statsById = new Map<number, { additions: number; deletions: number }>()
+  for (const change of changes) {
+    const raw = diffs[change.id]
+    if (raw !== undefined) {
+      const parsed = parseUnifiedDiff(raw)
+      totalAdditions += parsed.additions
+      totalDeletions += parsed.deletions
+      statsById.set(change.id, { additions: parsed.additions, deletions: parsed.deletions })
+    }
+  }
+
+  const allIds = changes.map(change => change.id)
+
+  return (
+    <section
+      className="aurora-review-card"
+      data-docked={docked ? 'true' : 'false'}
+      data-collapsed={docked && dockCollapsed ? 'true' : 'false'}
+      aria-label="Review changes"
+    >
+      <header className="aurora-review-head">
+        <div className="aurora-review-head-left">
+          <span className="aurora-review-head-icon" aria-hidden="true">
+            <FileDiff size={14} />
+          </span>
+          <div className="aurora-review-head-copy">
+            <strong>Review changes</strong>
+            <small>{changes.length} {changes.length === 1 ? 'file pending' : 'files pending'}</small>
+          </div>
+        </div>
+        <div className="aurora-review-head-right">
+          {(totalAdditions > 0 || totalDeletions > 0) && (
+            <span className="aurora-review-totals">
+              {totalAdditions > 0 && <span className="aurora-diff-stat-add">+{totalAdditions}</span>}
+              {totalDeletions > 0 && <span className="aurora-diff-stat-del">-{totalDeletions}</span>}
+            </span>
+          )}
+          <span className="aurora-review-counter">{changes.length} to review</span>
+          {docked && (
+            <button
+              type="button"
+              className="aurora-review-dock-toggle"
+              aria-expanded={!dockCollapsed}
+              aria-label={dockCollapsed ? 'Expand pending changes' : 'Collapse pending changes'}
+              title={dockCollapsed ? 'Expand pending changes' : 'Collapse pending changes'}
+              onClick={() => setDockCollapsed(open => !open)}
+            >
+              {dockCollapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            </button>
+          )}
+        </div>
+      </header>
+
+      {(!docked || !dockCollapsed) && (
+        <>
+          <div className="aurora-review-list">
+            {changes.map(change => {
+              const isOpen = Boolean(expandedIds[change.id])
+              const kind = changeKindMeta(change.kind)
+              const { dir, name } = splitFilePath(change.path)
+              const stats = statsById.get(change.id)
+              const diffRaw = diffs[change.id]
+
+              return (
+                <div key={change.id} className="aurora-review-item" data-open={isOpen ? 'true' : 'false'}>
+                  <div className="aurora-review-row-head-wrap">
+                    <button
+                      type="button"
+                      className="aurora-review-row-head"
+                      aria-expanded={isOpen}
+                      onClick={() => toggleRow(change.id)}
+                    >
+                      <span className="aurora-review-kind" data-tone={kind.tone}>{kind.label}</span>
+                      <span
+                        className="aurora-review-path"
+                        title={dir || name.length > 28 ? change.path : undefined}
+                      >
+                        {dir && <span className="aurora-review-path-dir">{dir}</span>}
+                        <strong>{name}</strong>
+                      </span>
+                      <span className="aurora-review-row-meta">
+                        {stats && (stats.additions > 0 || stats.deletions > 0) && (
+                          <span className="aurora-review-totals">
+                            {stats.additions > 0 && <span className="aurora-diff-stat-add">+{stats.additions}</span>}
+                            {stats.deletions > 0 && <span className="aurora-diff-stat-del">-{stats.deletions}</span>}
+                          </span>
+                        )}
+                        <span className="aurora-review-chevron" aria-hidden="true">
+                          {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        </span>
+                      </span>
+                    </button>
+                    <div className="aurora-review-row-quick">
+                      <button
+                        type="button"
+                        className="aurora-review-quick-btn"
+                        data-tone="reject"
+                        disabled={actionBusy}
+                        aria-label={`Reject ${name}`}
+                        title={`Reject ${name}`}
+                        onClick={() => onRejectChange(change.id)}
+                      >
+                        <X size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="aurora-review-quick-btn"
+                        data-tone="accept"
+                        disabled={actionBusy}
+                        aria-label={`Accept ${name}`}
+                        title={`Accept ${name}`}
+                        onClick={() => onApproveChange(change.id)}
+                      >
+                        <Check size={13} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isOpen && (
+                    <div className="aurora-review-row-body">
+                      <div className="aurora-review-row-toolbar">
+                        <span className="aurora-review-row-kind-note">{change.kind}</span>
+                        <div className="aurora-review-row-actions">
+                          <button
+                            type="button"
+                            className="aurora-btn-ghost"
+                            disabled={actionBusy}
+                            onClick={() => onRejectChange(change.id)}
+                          >
+                            Reject
+                          </button>
+                          <button
+                            type="button"
+                            className="aurora-btn-secondary"
+                            disabled={actionBusy}
+                            onClick={() => onApproveChange(change.id)}
+                          >
+                            Accept
+                          </button>
+                        </div>
+                      </div>
+                      {diffRaw !== undefined ? (
+                        <DiffTable diffText={diffRaw} />
+                      ) : (
+                        <div className="aurora-review-loading">Loading diff…</div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+
+          <footer className="aurora-review-foot">
+            <button
+              type="button"
+              className="aurora-btn-ghost"
+              disabled={actionBusy}
+              onClick={() => (onRejectAllChanges ? onRejectAllChanges(allIds) : changes.forEach(c => onRejectChange(c.id)))}
+            >
+              {changes.length > 1 ? 'Reject all' : 'Reject'}
+            </button>
+            <button
+              type="button"
+              className="aurora-btn-primary aurora-review-accept-all"
+              disabled={actionBusy}
+              onClick={() => (onApproveAllChanges ? onApproveAllChanges(allIds) : changes.forEach(c => onApproveChange(c.id)))}
+            >
+              <Check size={14} />
+              <span>{changes.length > 1 ? `Accept all (${changes.length})` : 'Accept'}</span>
+            </button>
+          </footer>
+        </>
+      )}
+    </section>
+  )
+}
+
 function Message({
   item,
   reduced,
@@ -213,13 +642,7 @@ function Message({
   animateReveal,
   command,
   nowMs,
-  linkedChanges,
   appliedChanges,
-  diffs,
-  actionBusy,
-  onLoadDiff,
-  onApproveChange,
-  onRejectChange,
 }: {
   item: AuroraMessage
   reduced: boolean
@@ -227,13 +650,7 @@ function Message({
   animateReveal: boolean
   command: MicoCommand | null
   nowMs: number
-  linkedChanges: AuroraChange[]
   appliedChanges: AuroraChange[]
-  diffs: Record<number, string>
-  actionBusy: boolean
-  onLoadDiff: (changeId: number) => void
-  onApproveChange: (changeId: number) => void
-  onRejectChange: (changeId: number) => void
 }) {
   if (item.role === 'user') {
     const timedOut = isBridgeWaitTimedOut(command, nowMs)
@@ -260,39 +677,6 @@ function Message({
           {detailText && (timedOut || command?.status === 'awaiting_confirmation' || command?.status === 'failed') && (
             <div className="aurora-command-detail">{detailText}</div>
           )}
-          {linkedChanges.map(change => (
-            <div key={change.id} className="aurora-inline-approval">
-              <div className="aurora-inline-approval-head">
-                <strong>Proposed change · {change.path}</strong>
-                <span>{change.kind}</span>
-              </div>
-              {diffs[change.id] !== undefined ? (
-                <DiffTable diffText={diffs[change.id]} />
-              ) : (
-                <button type="button" className="aurora-btn-ghost" onClick={() => onLoadDiff(change.id)}>
-                  Review diff
-                </button>
-              )}
-              <div className="aurora-inline-approval-actions">
-                <button
-                  type="button"
-                  className="aurora-btn-secondary"
-                  disabled={actionBusy}
-                  onClick={() => onRejectChange(change.id)}
-                >
-                  Reject
-                </button>
-                <button
-                  type="button"
-                  className="aurora-btn-primary"
-                  disabled={actionBusy}
-                  onClick={() => onApproveChange(change.id)}
-                >
-                  Approve
-                </button>
-              </div>
-            </div>
-          ))}
         </div>
       </article>
     )
@@ -319,6 +703,7 @@ function MessageComposer({
   bridgePaired,
   busy,
   draft,
+  dockContent,
   onDraft,
   onSend,
   onProjectOpen,
@@ -329,6 +714,7 @@ function MessageComposer({
   bridgePaired: boolean
   busy: boolean
   draft: string
+  dockContent?: ReactNode
   onDraft: (value: string) => void
   onSend: (text: string) => Promise<boolean>
   onProjectOpen: () => void
@@ -356,13 +742,14 @@ function MessageComposer({
   }
 
   return (
-    <div className="aurora-composer-wrap">
+    <div className="aurora-composer-wrap" data-docked={dockContent ? 'true' : 'false'}>
+      {dockContent}
       <div className="aurora-composer" data-expanded={expanded ? 'true' : 'false'}>
         <button
           type="button"
           className="aurora-composer-project"
           aria-label="Choose project"
-          title={project ? `Project: ${project.name}` : 'Choose project'}
+          title={project ? `Switch project · ${project.name}` : 'Choose project'}
           onClick={onProjectOpen}
         >
           <Folder size={15} />
@@ -387,7 +774,7 @@ function MessageComposer({
           type="button"
           className="aurora-composer-send"
           aria-label={canSend ? 'Send message' : (chatTransport === 'mcp' ? 'Connect ChatGPT widget to send' : 'Configure an AI provider key in Settings')}
-          title={canSend ? 'Send message' : (chatTransport === 'mcp' ? 'Connect ChatGPT widget to send' : 'Configure an AI provider key in Settings')}
+          title={canSend ? 'Send message (Enter)' : (chatTransport === 'mcp' ? 'Connect ChatGPT widget to send' : 'Configure an AI provider key in Settings')}
           disabled={!canSend}
           onClick={() => void submit()}
         >
@@ -412,6 +799,8 @@ export function ConversationView({
   loading,
   historyLoading,
   error,
+  sendError,
+  onDismissSendError,
   reduced,
   theme,
   draft,
@@ -425,6 +814,8 @@ export function ConversationView({
   onLoadDiff,
   onApproveChange,
   onRejectChange,
+  onApproveAllChanges,
+  onRejectAllChanges,
   onRetry,
   onProjectOpen,
   onAddProject,
@@ -442,6 +833,8 @@ export function ConversationView({
   loading: boolean
   historyLoading: boolean
   error: string | null
+  sendError: string | null
+  onDismissSendError: () => void
   reduced: boolean
   theme: 'dark' | 'light'
   draft: string
@@ -455,6 +848,8 @@ export function ConversationView({
   onLoadDiff: (changeId: number) => void
   onApproveChange: (changeId: number) => void
   onRejectChange: (changeId: number) => void
+  onApproveAllChanges?: (changeIds: number[]) => void
+  onRejectAllChanges?: (changeIds: number[]) => void
   onRetry: () => void
   onProjectOpen: () => void
   onAddProject: () => void
@@ -640,16 +1035,10 @@ export function ConversationView({
                 }
                 command={item.commandId ? (commandById.get(item.commandId) ?? null) : null}
                 nowMs={nowMs}
-                linkedChanges={item.commandId ? pendingChanges.filter(c => c.commandId === item.commandId) : []}
                 appliedChanges={item.role === 'assistant' && item.commandId ? approvedChanges.filter(c => c.commandId === item.commandId) : []}
-                diffs={diffs}
-                actionBusy={actionBusy}
-                onLoadDiff={onLoadDiff}
-                onApproveChange={onApproveChange}
-                onRejectChange={onRejectChange}
               />
             ))}
-            {activeWorkingCommand && (
+            {(activeWorkingCommand || (busy && chatTransport === 'api')) && (
               <article className="aurora-message aurora-message-assistant aurora-message-working" aria-live="polite">
                 <span className="aurora-mico-avatar">
                   <MicoAvatar state="working" size={32} reducedMotion={reduced} label="Mico working" />
@@ -765,7 +1154,7 @@ export function ConversationView({
                       External API · <strong>{chatStatus.provider}</strong> ({chatStatus.model})
                     </span>
                   ) : (
-                    <span>External API mode · add an OpenAI, Anthropic, or xAI key to chat directly</span>
+                    <span>External API mode · add an OpenAI, Anthropic, xAI, or Google Gemini key to chat directly</span>
                   )}
                 </div>
                 <div className="aurora-bridge-actions">
@@ -782,6 +1171,14 @@ export function ConversationView({
           </AnimatePresence>
         </div>
       )}
+      {sendError && (
+        <div className="aurora-send-error-banner" role="alert">
+          <span>{sendError}</span>
+          <button type="button" className="aurora-btn-ghost" onClick={onDismissSendError}>
+            Dismiss
+          </button>
+        </div>
+      )}
       <MessageComposer
         project={project}
         chatStatus={chatStatus}
@@ -789,6 +1186,23 @@ export function ConversationView({
         bridgePaired={bridgePaired}
         busy={busy}
         draft={draft}
+        dockContent={
+          project && pendingChanges.length > 0 ? (
+            <div className="aurora-composer-dock">
+              <ReviewChangesCard
+                docked
+                changes={pendingChanges}
+                diffs={diffs}
+                actionBusy={actionBusy}
+                onLoadDiff={onLoadDiff}
+                onApproveChange={onApproveChange}
+                onRejectChange={onRejectChange}
+                onApproveAllChanges={onApproveAllChanges}
+                onRejectAllChanges={onRejectAllChanges}
+              />
+            </div>
+          ) : undefined
+        }
         onDraft={onDraft}
         onSend={onSend}
         onProjectOpen={onProjectOpen}
