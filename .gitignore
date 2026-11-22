@@ -57,11 +57,18 @@ docs/liquid-ui-2-home-dark.png
 docs/liquid-ui-2-home-review.png
 docs/home-preview-details.png
 
+# Website (Next.js static export)
+website/node_modules/
+website/.next/
+website/out/
+website/.env
+website/.env.*
+website/tsconfig.tsbuildinfo
+
 # Local tooling and temporary artifacts
 .tmp-alpha-install-test/
 .agents/
 skills-lock.json
-website/
 openbot-main/
 graphics/
 ui/tools/

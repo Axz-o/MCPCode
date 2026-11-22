@@ -3,11 +3,12 @@ import { getVersion } from '@tauri-apps/api/app'
 import { invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import {
   ArrowLeft, ArrowRight, CircleHelp, FolderKanban, MessageCircle,
   Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
-  Settings2, Square, UserRound, X
+  RefreshCw, Settings2, Square, UserRound, X
 } from 'lucide-react'
 import { addedProjectId, call, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelStatus } from '../api'
 import { loadAppearance, saveAppearance, type ProjectColor, type ProjectIconName } from '../appearance'
@@ -20,6 +21,7 @@ import { ConversationView } from './ConversationView'
 import { AuroraTooltipLayer } from './AuroraTooltip'
 import { OnboardingFlow } from './OnboardingFlow'
 import { ProjectContextMenu, type ProjectMenuState } from './ProjectContextMenu'
+import { WhatsNewModal, getLastSeenVersion, saveLastSeenVersion } from './WhatsNewModal'
 import {
   hasSavedProfile, loadLocalProfile, loadOnboardingState, profileInitials,
   saveLocalProfile, saveOnboardingState, type LocalProfile
@@ -49,12 +51,12 @@ const topRailItems: { id: 'chats' | 'projects'; label: string; Icon: typeof Mess
 ]
 
 const bottomRailItems: { id: 'help' | 'settings'; label: string; Icon: typeof Settings2 }[] = [
-  { id: 'help', label: 'Help & Version', Icon: CircleHelp },
+  { id: 'help', label: 'Help & version', Icon: CircleHelp },
   { id: 'settings', label: 'Settings', Icon: Settings2 },
 ]
 
 const defaultMeta: AuroraWorkspaceMeta = {
-  version: '0.1.3',
+  version: '0.2.0',
   serverState: 'stopped',
   endpoint: null,
   port: null,
@@ -95,6 +97,7 @@ export default function AuroraApp() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [historyError, setHistoryError] = useState<string | null>(null)
+  const [sendError, setSendError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [rail, setRail] = useState<RailSection>('chats')
   const [projectOpen, setProjectOpen] = useState(false)
@@ -124,7 +127,47 @@ export default function AuroraApp() {
     void checkUpdates()
   }, [checkUpdates])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
-  const [appVersion, setAppVersion] = useState('0.1.3')
+  const [appVersion, setAppVersion] = useState('0.2.0')
+  const [showWhatsNew, setShowWhatsNew] = useState(false)
+  const [whatsNewPrevVersion, setWhatsNewPrevVersion] = useState<string | null>(null)
+  const [installingUpdate, setInstallingUpdate] = useState(false)
+
+  useEffect(() => {
+    if (showOnboarding) {
+      saveLastSeenVersion(appVersion)
+      return
+    }
+    const hadPreviousInstall = hasSavedProfile() || Boolean(loadOnboardingState()?.completed)
+    const lastSeen = getLastSeenVersion()
+    if (hadPreviousInstall && lastSeen !== appVersion) {
+      setWhatsNewPrevVersion(lastSeen && lastSeen !== appVersion ? lastSeen : null)
+      setShowWhatsNew(true)
+    }
+  }, [appVersion, showOnboarding])
+
+  async function installAppUpdate() {
+    if (!updateInfo || installingUpdate) return
+    const target = updateInfo.download_url || updateInfo.release_url
+    const allowedReleasePrefixes = [
+      'https://github.com/Axz-o/MCPCode/releases/download/',
+      'https://github.com/ax-labs/MCPCode/releases/download/',
+    ]
+    if (
+      updateInfo.download_url &&
+      allowedReleasePrefixes.some(prefix => updateInfo.download_url?.startsWith(prefix))
+    ) {
+      setInstallingUpdate(true)
+      try {
+        await call('launch_app_update', { download_url: updateInfo.download_url })
+        return
+      } catch (cause) {
+        setActionNotice(String(cause))
+      } finally {
+        setInstallingUpdate(false)
+      }
+    }
+    void openUrl(target).catch(() => window.open(target, '_blank', 'noopener,noreferrer'))
+  }
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [inspectorOpen, setInspectorOpen] = useState(false)
@@ -478,8 +521,11 @@ export default function AuroraApp() {
     if (projectId === null || busy) return false
     if (chatTransport === 'mcp' ? !bridgePaired : !chatStatus?.configured) return false
     const targetId = projectId
+    const optimisticId = -Date.now()
+    const baseMessages = historyCacheRef.current.get(targetId) ?? []
     setBusy(true)
     setHistoryError(null)
+    setSendError(null)
     try {
       if (chatTransport === 'mcp') {
         const queued = await call<{ command: MicoBridgeStatus['commands'][number]; message: ChatMessageRecord }>('mico_enqueue_command', {
@@ -487,7 +533,7 @@ export default function AuroraApp() {
           text,
         })
         const added = readMessages([queued.message])
-        const next = [...(historyCacheRef.current.get(targetId) ?? []), ...added]
+        const next = [...baseMessages, ...added]
         historyCacheRef.current.set(targetId, next)
         if (activeProjectIdRef.current === targetId) {
           setMessages(next)
@@ -498,17 +544,38 @@ export default function AuroraApp() {
         }
         return true
       }
+
+      const optimisticUser: AuroraMessage = {
+        id: optimisticId,
+        role: 'user',
+        text,
+        commandId: null,
+        createdAt: new Date().toISOString().replace('T', ' ').slice(0, 19),
+      }
+      const withOptimistic = [...baseMessages, optimisticUser]
+      historyCacheRef.current.set(targetId, withOptimistic)
+      if (activeProjectIdRef.current === targetId) {
+        setMessages(withOptimistic)
+        setDrafts(current => ({ ...current, [targetId]: '' }))
+      }
+
       const exchange = await call<ChatMessageRecord[]>('chat_send', { project_id: targetId, text })
       const added = readMessages(exchange)
-      const next = [...(historyCacheRef.current.get(targetId) ?? []), ...added]
+      const cleaned = (historyCacheRef.current.get(targetId) ?? []).filter(m => m.id !== optimisticId)
+      const next = [...cleaned, ...added]
       historyCacheRef.current.set(targetId, next)
       if (activeProjectIdRef.current === targetId) {
         setMessages(next)
       }
+      await refresh()
       return true
     } catch (cause) {
+      const restored = (historyCacheRef.current.get(targetId) ?? []).filter(m => m.id !== optimisticId)
+      historyCacheRef.current.set(targetId, restored)
       if (activeProjectIdRef.current === targetId) {
-        setHistoryError(`Could not send message: ${String(cause)}`)
+        setMessages(restored)
+        setDrafts(current => ({ ...current, [targetId]: text }))
+        setSendError(String(cause))
       }
       return false
     } finally {
@@ -911,6 +978,24 @@ export default function AuroraApp() {
         />
 
         <div className="aurora-chrome-right">
+          {updateInfo?.update_available && (
+            <div className="aurora-update-pill" data-major={updateInfo.major_update ? 'true' : 'false'}>
+              <span className="aurora-update-pill-text">
+                {updateInfo.major_update
+                  ? `Major update · ${updateInfo.latest_version}`
+                  : `Update ready · ${updateInfo.latest_version}`}
+              </span>
+              <button
+                type="button"
+                className="aurora-update-pill-btn"
+                disabled={installingUpdate}
+                onClick={() => void installAppUpdate()}
+              >
+                <RefreshCw size={12} className={installingUpdate ? 'aurora-spin' : undefined} />
+                <span>{installingUpdate ? 'Updating…' : 'Restart & update'}</span>
+              </button>
+            </div>
+          )}
           <button
             type="button"
             className="aurora-topbar-btn"
@@ -994,7 +1079,7 @@ export default function AuroraApp() {
                 type="button"
                 className="aurora-rail-button aurora-rail-account"
                 aria-label="Account and local profile"
-                title="Local profile"
+                title={profile.name ? `Profile · ${profile.name}` : 'Local profile'}
                 aria-current={rail === 'account' ? 'page' : undefined}
                 onClick={() => selectRail('account')}
               >
@@ -1168,6 +1253,8 @@ export default function AuroraApp() {
                   loading={loading}
                   historyLoading={projectId !== null && historyLoading}
                   error={error ?? historyError}
+                  sendError={sendError}
+                  onDismissSendError={() => setSendError(null)}
                   reduced={reduced}
                   theme={theme}
                   draft={projectId !== null ? (drafts[projectId] ?? '') : ''}
@@ -1227,8 +1314,26 @@ export default function AuroraApp() {
             updateInfo={updateInfo}
             checkingUpdate={checkingUpdate}
             onCheckUpdate={() => void checkUpdates()}
+            onOpenWhatsNew={() => {
+              setHelpOpen(false)
+              setWhatsNewPrevVersion(null)
+              setShowWhatsNew(true)
+            }}
             onReplayIntro={handleReplayIntro}
             onClose={() => setHelpOpen(false)}
+          />
+        )}
+        {showWhatsNew && (
+          <WhatsNewModal
+            key="whats-new"
+            version={appVersion}
+            previousVersion={whatsNewPrevVersion}
+            reduced={reduced}
+            onOpenExternal={url => void openUrl(url).catch(() => window.open(url, '_blank', 'noopener,noreferrer'))}
+            onClose={() => {
+              saveLastSeenVersion(appVersion)
+              setShowWhatsNew(false)
+            }}
           />
         )}
         {(() => {

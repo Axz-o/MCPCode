@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, Copy, FolderOpen } from 'lucide-react'
 import { motion } from 'motion/react'
 import type { ProjectColor, ProjectIconName } from '../appearance'
 import { projectColors, projectIcons } from '../projectAppearance'
@@ -39,6 +39,7 @@ export function ProjectContextMenu({
   const menuRef = useRef<HTMLDivElement>(null)
   const [nameDraft, setNameDraft] = useState(project.name)
   const [saving, setSaving] = useState(false)
+  const [copiedPath, setCopiedPath] = useState(false)
 
   useEffect(() => {
     setNameDraft(project.name)
@@ -64,8 +65,15 @@ export function ProjectContextMenu({
     }
   }, [onClose])
 
-  const clampedX = Math.max(12, Math.min(x, window.innerWidth - 256))
-  const clampedY = Math.max(12, Math.min(y, window.innerHeight - 250))
+  const clampedX = Math.max(12, Math.min(x, window.innerWidth - 272))
+  const clampedY = Math.max(12, Math.min(y, window.innerHeight - 310))
+
+  function copyFolderPath() {
+    void navigator.clipboard?.writeText(project.path).then(() => {
+      setCopiedPath(true)
+      window.setTimeout(() => setCopiedPath(false), 1500)
+    }).catch(() => {})
+  }
 
   async function submitRename() {
     const clean = nameDraft.trim()
@@ -164,6 +172,25 @@ export function ProjectContextMenu({
               </button>
             )
           })}
+        </div>
+      </div>
+
+      <div className="aurora-project-menu-section aurora-project-menu-path-row">
+        <span className="aurora-project-menu-label">Folder</span>
+        <div className="aurora-project-menu-path-box">
+          <FolderOpen size={13} className="aurora-project-menu-path-icon" aria-hidden="true" />
+          <span className="aurora-project-menu-path-text" title={project.path}>
+            {project.path}
+          </span>
+          <button
+            type="button"
+            className="aurora-project-menu-copy-btn"
+            aria-label="Copy folder path"
+            title="Copy folder path"
+            onClick={copyFolderPath}
+          >
+            {copiedPath ? <Check size={12} /> : <Copy size={12} />}
+          </button>
         </div>
       </div>
     </motion.div>

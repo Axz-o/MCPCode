@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
 import socket
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
@@ -24,6 +27,10 @@ from .tasks import TaskRunner, detect
 MAX_REQUEST = 2_500_000
 RELEASES_API_URL = "https://api.github.com/repos/Axz-o/MCPCode/releases?per_page=5"
 RELEASES_PAGE_URL = "https://github.com/Axz-o/MCPCode/releases"
+ALLOWED_DOWNLOAD_PREFIXES = (
+    "https://github.com/Axz-o/MCPCode/releases/download/",
+    "https://github.com/ax-labs/MCPCode/releases/download/",
+)
 
 
 def _parse_semver(tag: str) -> tuple[int, int, int, int]:
@@ -189,6 +196,7 @@ class DesktopBridge:
             "get_task": store.task,
             "git_status": service.git,
             "check_app_update": self.check_app_update,
+            "launch_app_update": self.launch_app_update,
         }
         action = methods.get(method)
         if action is None:
@@ -265,6 +273,7 @@ class DesktopBridge:
         current_tuple = _parse_semver(__version__)
         latest_tuple = _parse_semver(latest_tag)
         update_available = latest_tuple > current_tuple
+        major_update = update_available and (latest_tuple[:2] > current_tuple[:2])
         assets = best.get("assets") if isinstance(best.get("assets"), list) else []
         release_url = str(best.get("html_url") or RELEASES_PAGE_URL)
         download_url = _pick_installer_asset(assets) or release_url
@@ -272,6 +281,7 @@ class DesktopBridge:
         return {
             "checked": True,
             "update_available": update_available,
+            "major_update": major_update,
             "current_version": __version__,
             "latest_version": latest_tag or None,
             "download_url": download_url,
@@ -279,6 +289,25 @@ class DesktopBridge:
             "prerelease": bool(best.get("prerelease")),
             "error": None,
         }
+
+    def launch_app_update(self, download_url: str) -> dict[str, Any]:
+        clean_url = str(download_url or "").strip()
+        if not clean_url.startswith(ALLOWED_DOWNLOAD_PREFIXES):
+            raise ValueError("Unsupported update download URL")
+        filename = Path(urllib.parse.urlparse(clean_url).path).name
+        if not filename or not (filename.endswith("-setup.exe") or filename.endswith(".msi")):
+            raise ValueError("Update URL must point to a Windows installer")
+        safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", filename)
+        dest = Path(tempfile.gettempdir()) / f"mcpcode-update-{safe_name}"
+        req = urllib.request.Request(
+            clean_url,
+            headers={"User-Agent": f"MCPCode/{__version__}"},
+        )
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            dest.write_bytes(resp.read())
+        if os.name == "nt":
+            os.startfile(str(dest))  # type: ignore[attr-defined]
+        return {"launched": True, "path": str(dest)}
 
     def close(self) -> None:
         self.stop_mcp()

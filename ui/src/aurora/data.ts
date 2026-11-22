@@ -66,7 +66,7 @@ export type MicoBridgeStatus = {
   pairing: MicoPairing | null
   commands: MicoCommand[]
 }
-export type ProviderId = 'openai' | 'anthropic' | 'xai'
+export type ProviderId = 'openai' | 'anthropic' | 'xai' | 'gemini'
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 export type AIModelSpec = {
   id: string

@@ -152,6 +152,7 @@ fn open_external_url(url: String) -> Result<(), String> {
         "chatgpt.com",
         "github.com",
         "axz-o.github.io",
+        "ax-labs.github.io",
         "platform.openai.com",
         "developers.openai.com",
     ];

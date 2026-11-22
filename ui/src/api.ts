@@ -119,6 +119,7 @@ export interface TunnelDiagnoseResult {
 export interface AppUpdateInfo {
   checked: boolean
   update_available: boolean
+  major_update?: boolean
   current_version: string
   latest_version: string | null
   download_url: string | null

@@ -20,14 +20,14 @@ def test_check_app_update_detects_newer_release(tmp_path) -> None:
     bridge = DesktopBridge(Service(Store(tmp_path / "state.sqlite3")))
     payload = json.dumps([
         {
-            "tag_name": "v0.2.0",
+            "tag_name": "v9.9.9",
             "draft": False,
             "prerelease": False,
-            "html_url": "https://github.com/Axz-o/MCPCode/releases/tag/v0.2.0",
+            "html_url": "https://github.com/Axz-o/MCPCode/releases/tag/v9.9.9",
             "assets": [
                 {
-                    "name": "MCP.Code_0.2.0_x64-setup.exe",
-                    "browser_download_url": "https://github.com/Axz-o/MCPCode/releases/download/v0.2.0/MCP.Code_0.2.0_x64-setup.exe",
+                    "name": "MCP.Code_9.9.9_x64-setup.exe",
+                    "browser_download_url": "https://github.com/Axz-o/MCPCode/releases/download/v9.9.9/MCP.Code_9.9.9_x64-setup.exe",
                 }
             ],
         }
@@ -44,8 +44,8 @@ def test_check_app_update_detects_newer_release(tmp_path) -> None:
 
     assert res["checked"] is True
     assert res["update_available"] is True
-    assert res["latest_version"] == "v0.2.0"
-    assert res["download_url"].endswith("MCP.Code_0.2.0_x64-setup.exe")
+    assert res["latest_version"] == "v9.9.9"
+    assert res["download_url"].endswith("MCP.Code_9.9.9_x64-setup.exe")
 
 
 def test_check_app_update_handles_http_404_cleanly(tmp_path) -> None:
@@ -63,3 +63,30 @@ def test_check_app_update_handles_http_404_cleanly(tmp_path) -> None:
     assert res["checked"] is False
     assert res["update_available"] is False
     assert res["error"]
+
+
+def test_launch_app_update_accepts_personal_and_org_repos_and_blocks_others(tmp_path) -> None:
+    bridge = DesktopBridge(Service(Store(tmp_path / "state.sqlite3")))
+
+    class FakeResp(io.BytesIO):
+        def __enter__(self):
+            return self
+        def __exit__(self, *args):
+            return False
+
+    for valid_url in (
+        "https://github.com/Axz-o/MCPCode/releases/download/v0.2.0/MCP.Code_0.2.0_x64-setup.exe",
+        "https://github.com/ax-labs/MCPCode/releases/download/v0.2.0/MCP.Code_0.2.0_x64-setup.exe",
+    ):
+        with patch("urllib.request.urlopen", return_value=FakeResp(b"MZ")), patch("os.startfile", create=True):
+            res = bridge.dispatch("launch_app_update", {"download_url": valid_url})
+        assert res["launched"] is True
+
+    try:
+        bridge.dispatch(
+            "launch_app_update",
+            {"download_url": "https://github.com/other/MCPCode/releases/download/v0.2.0/MCP.Code_0.2.0_x64-setup.exe"},
+        )
+        raise AssertionError("Expected untrusted download URL to raise ValueError")
+    except ValueError as exc:
+        assert "Unsupported update download URL" in str(exc)
