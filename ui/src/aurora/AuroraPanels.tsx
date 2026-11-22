@@ -6,7 +6,7 @@ import { AnimatePresence, motion } from 'motion/react'
 import {
   ArrowLeft, BookOpen, Bot, Cable, Check, ChevronDown, ChevronsUpDown, Code2, Copy,
   ExternalLink, Folder, Globe, Layers3, Palette, Plus, RefreshCw, Search,
-  Server, ShieldCheck, Terminal, X
+  Server, ShieldCheck, Sparkles, Terminal, X
 } from 'lucide-react'
 import type { AppUpdateInfo, Snapshot, TunnelConfig, TunnelDiagnoseResult, TunnelStatus } from '../api'
 import type { AccentColor } from '../appearance'
@@ -115,7 +115,7 @@ export function WorkspaceSidebar({
           className="aurora-project-switcher"
           aria-label="Choose project"
           aria-haspopup="dialog"
-          title={project ? `${project.name} — ${project.path}` : 'Choose a local project'}
+          title={project ? `Switch project · ${project.name}` : 'Choose a local project'}
           onClick={onProjectOpen}
         >
           {project ? <ProjectIcon project={project} size={16} /> : <span className="aurora-project-glyph"><Folder size={16} /></span>}
@@ -139,6 +139,7 @@ export function WorkspaceSidebar({
               type="button"
               className="aurora-search-clear"
               aria-label="Clear search"
+              title="Clear search"
               onClick={() => {
                 onQuery('')
                 search.current?.focus()
@@ -679,6 +680,7 @@ export function HelpPopover({
   updateInfo,
   checkingUpdate,
   onCheckUpdate,
+  onOpenWhatsNew,
   onReplayIntro,
   onClose,
 }: {
@@ -687,6 +689,7 @@ export function HelpPopover({
   updateInfo: AppUpdateInfo | null
   checkingUpdate: boolean
   onCheckUpdate: () => void
+  onOpenWhatsNew: () => void
   onReplayIntro: () => void
   onClose: () => void
 }) {
@@ -760,6 +763,17 @@ export function HelpPopover({
         )}
 
         <div className="aurora-rail-sheet-foot">
+          <button
+            type="button"
+            className="aurora-popover-action"
+            onClick={() => {
+              onClose()
+              onOpenWhatsNew()
+            }}
+          >
+            <Sparkles size={14} />
+            <span>What’s new (v{version})</span>
+          </button>
           <button
             type="button"
             className="aurora-popover-action"
@@ -1234,6 +1248,7 @@ const SETTINGS_SEARCH_INDEX: { id: string; tab: SettingsTab; section: string; la
   { id: 'openai', tab: 'connections', section: 'Connections', label: 'OpenAI API key', keywords: 'openai gpt api key ai provider dpapi' },
   { id: 'anthropic', tab: 'connections', section: 'Connections', label: 'Anthropic (Claude) API key', keywords: 'anthropic claude opus sonnet api key ai provider' },
   { id: 'xai', tab: 'connections', section: 'Connections', label: 'xAI (Grok) API key', keywords: 'xai grok api key ai provider' },
+  { id: 'gemini', tab: 'connections', section: 'Connections', label: 'Google (Gemini) API key', keywords: 'google gemini flash carbon hydrogen api key ai provider' },
   { id: 'changes', tab: 'permissions', section: 'Approvals', label: 'Pending File Changes', keywords: 'pending file changes diff approve reject' },
   { id: 'perms', tab: 'permissions', section: 'Approvals', label: 'Project Permissions', keywords: 'permissions read edit delete build test tasks' },
 ]
@@ -1658,12 +1673,12 @@ export function AuroraSettingsPage({
                             type="button"
                             role="radio"
                             aria-checked={accent === choice.id}
-                            className={`aurora-accent-pill${accent === choice.id ? ' is-selected' : ''}`}
+                            aria-label={choice.label}
+                            title={choice.label}
+                            className={`aurora-accent-swatch-dot${accent === choice.id ? ' is-selected' : ''}`}
+                            style={{ backgroundColor: choice.swatch }}
                             onClick={() => onAccent(choice.id)}
-                          >
-                            <span className="aurora-accent-dot" style={{ background: choice.swatch }} aria-hidden="true" />
-                            <span>{choice.label}</span>
-                          </button>
+                          />
                         ))}
                       </div>
                     </div>

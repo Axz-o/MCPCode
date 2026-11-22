@@ -143,11 +143,11 @@ class Store:
             rows = db.execute("SELECT id,project_id,role,content,model,command_id,created_at FROM chat_messages WHERE project_id=? ORDER BY id DESC LIMIT ?", (project_id, min(max(limit, 1), 100)))
             return [dict(row) for row in reversed(rows.fetchall())]
 
-    def add_chat_exchange(self, project_id: int, user_text: str, assistant_text: str, model: str):
+    def add_chat_exchange(self, project_id: int, user_text: str, assistant_text: str, model: str, command_id: str | None = None):
         self.project(project_id)
         with self.lock, self.connect() as db:
-            db.execute("INSERT INTO chat_messages(project_id,role,content) VALUES(?,?,?)", (project_id, "user", user_text))
-            db.execute("INSERT INTO chat_messages(project_id,role,content,model) VALUES(?,?,?,?)", (project_id, "assistant", assistant_text, model))
+            db.execute("INSERT INTO chat_messages(project_id,role,content,command_id) VALUES(?,?,?,?)", (project_id, "user", user_text, command_id))
+            db.execute("INSERT INTO chat_messages(project_id,role,content,model,command_id) VALUES(?,?,?,?,?)", (project_id, "assistant", assistant_text, model, command_id))
         return self.chat_messages(project_id, 2)
 
     def set_active(self, project_id: int):
