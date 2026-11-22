@@ -21,14 +21,14 @@ export function isAllowedInstallerUrl(url: unknown): url is string {
 }
 
 const resolvedSiteUrl = (
-  process.env.NEXT_PUBLIC_SITE_URL || "https://axz-o.github.io/MCPCode-site"
+  process.env.NEXT_PUBLIC_SITE_URL || "https://axz-o.github.io/MCPCode"
 ).replace(/\/+$/, "");
 
 export const SITE_CONFIG = {
   name: "MCP Code",
-  version: "0.1.3-alpha",
-  stage: "alpha",
-  releaseTag: "v0.1.3-alpha",
+  version: "0.2.0",
+  stage: "beta",
+  releaseTag: "v0.2.0",
   tagline: "Local-first AI workspace with approval-gated edits.",
   description:
     "Connect ChatGPT and MCP clients to your local projects. Review every proposed file change in Approvals before it touches disk.",

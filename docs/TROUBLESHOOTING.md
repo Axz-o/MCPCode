@@ -21,4 +21,4 @@
 
 - Restart **Local MCP** in **Settings → Connections** to clear stale sessions, and make sure you are running the latest `v0.1.0-alpha` build (which supports up to `1000` sessions and a 30-minute idle timeout).
 
-See also the [online Troubleshooting section](https://axz-o.github.io/MCPCode-site/guides/connect-chatgpt/#troubleshooting).
+See also the [online Troubleshooting section](https://axz-o.github.io/MCPCode/guides/connect-chatgpt/#troubleshooting).

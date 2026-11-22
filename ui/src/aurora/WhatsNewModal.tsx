@@ -3,7 +3,7 @@ import { AlertTriangle, ChevronDown, ExternalLink, X } from 'lucide-react'
 import { motion } from 'motion/react'
 
 const LAST_SEEN_VERSION_KEY = 'mcp-code.aurora.lastSeenVersion.v1'
-const WEBSITE_CHANGELOG_URL = 'https://axz-o.github.io/MCPCode-site/changelog/'
+const WEBSITE_CHANGELOG_URL = 'https://axz-o.github.io/MCPCode/changelog/'
 const OPEN_FIX_LIMIT = 3
 
 export interface WhatsNewEntryItem {

@@ -26,4 +26,4 @@
 2. Switch to **Chat** in MCP Code, set the composer mode to **MCP**, and click **Connect ChatGPT** to generate a pairing code.
 3. Open the **Connect to Mico** widget in ChatGPT and enter the pairing code.
 
-For an illustrated walkthrough, see the [online Setup Guide](https://axz-o.github.io/MCPCode-site/guides/connect-chatgpt/).
+For an illustrated walkthrough, see the [online Setup Guide](https://axz-o.github.io/MCPCode/guides/connect-chatgpt/).

@@ -4,6 +4,20 @@ All notable user-facing changes to **MCP Code** are documented in this file. Unr
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-22
+
+### Added
+
+- Google Gemini provider support in **API Mode** (`gemini-3.5-flash-lite` default, `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`, `gemini-3.6-flash`) with retry on `503` and distinct `503`/`429`/timeout errors ([#3](https://github.com/Axz-o/MCPCode/pull/3)).
+- Post-update **What's New** changelog modal and in-app updater download/launch support ([#3](https://github.com/Axz-o/MCPCode/pull/3)).
+- Docked **Review changes** panel attached above the chat composer with single-file **Accept** / **Reject** row actions, Markdown rendering (`#`–`####`, bold, italic, lists, quotes, code blocks), and refreshed edge-aware hover tooltips ([#3](https://github.com/Axz-o/MCPCode/pull/3)).
+- Product website moved into `website/` with GitHub Pages deployment and daily release stats workflows in `.github/workflows/` ([#3](https://github.com/Axz-o/MCPCode/pull/3)).
+
+### Improved
+
+- Circular accent swatches in **Settings → Appearance** and project folder path copy in the project menu ([#3](https://github.com/Axz-o/MCPCode/pull/3)).
+- Multi-owner release URL validation (`Axz-o/MCPCode` and `ax-labs/MCPCode`) across the website downloader and desktop updater ([#3](https://github.com/Axz-o/MCPCode/pull/3)).
+
 ## [0.1.3-alpha] - 2026-11-21
 
 ### Added
@@ -45,7 +59,8 @@ All notable user-facing changes to **MCP Code** are documented in this file. Unr
 - Reliable browser opening for external guide, tunnel, and ChatGPT URLs on Windows ([e56519e](https://github.com/Axz-o/MCPCode/commit/e56519e), [3e218cd](https://github.com/Axz-o/MCPCode/commit/3e218cd)).
 - Extended MCP session idle lifetime and reduced Mico widget polling churn ([b76a2f3](https://github.com/Axz-o/MCPCode/commit/b76a2f3), [890dda8](https://github.com/Axz-o/MCPCode/commit/890dda8)).
 
-[Unreleased]: https://github.com/Axz-o/MCPCode/compare/v0.1.3-alpha...main
+[Unreleased]: https://github.com/Axz-o/MCPCode/compare/v0.2.0...main
+[0.2.0]: https://github.com/Axz-o/MCPCode/compare/v0.1.3-alpha...v0.2.0
 [0.1.3-alpha]: https://github.com/Axz-o/MCPCode/compare/v0.1.2-alpha...v0.1.3-alpha
 [0.1.2-alpha]: https://github.com/Axz-o/MCPCode/compare/v0.1.1-alpha...v0.1.2-alpha
 [0.1.1-alpha]: https://github.com/Axz-o/MCPCode/compare/v0.1.0-alpha...v0.1.1-alpha
