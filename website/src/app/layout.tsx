@@ -42,9 +42,9 @@ export const metadata: Metadata = {
     type: "website",
     images: [
       {
-        url: absoluteUrl("/screenshots/mico-chat.png"),
-        width: 1440,
-        height: 900,
+        url: absoluteUrl("/social-preview.png"),
+        width: 1200,
+        height: 600,
         alt: "MCP Code desktop workspace with Mico chat",
       },
     ],
@@ -53,7 +53,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `${SITE_CONFIG.name} | Local-first AI coding workspace`,
     description: SITE_CONFIG.description,
-    images: [absoluteUrl("/screenshots/mico-chat.png")],
+    images: [absoluteUrl("/social-preview.png")],
   },
 };
 
