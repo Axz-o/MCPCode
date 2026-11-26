@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import difflib
+import hashlib
 import json
 import os
 import re
+import shutil
 import socket
 import sys
 import tempfile
@@ -25,22 +27,33 @@ from .chat import ChatRuntime
 from .tasks import TaskRunner, detect
 
 MAX_REQUEST = 2_500_000
-RELEASES_API_URL = "https://api.github.com/repos/Axz-o/MCPCode/releases?per_page=5"
+MAX_INSTALLER_BYTES = 250 * 1024 * 1024
+MAX_CHECKSUM_BYTES = 4096
+RELEASES_API_URL = "https://api.github.com/repos/Axz-o/MCPCode/releases?per_page=10"
 RELEASES_PAGE_URL = "https://github.com/Axz-o/MCPCode/releases"
 ALLOWED_DOWNLOAD_PREFIXES = (
     "https://github.com/Axz-o/MCPCode/releases/download/",
-    "https://github.com/ax-labs/MCPCode/releases/download/",
 )
 
 
-def _parse_semver(tag: str) -> tuple[int, int, int, int]:
-    cleaned = tag.strip().lstrip("vV")
-    match = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:[-+].+)?$", cleaned)
+def _parse_semver(tag: str) -> tuple[int, int, int, int, tuple[tuple[int, int | str], ...]]:
+    cleaned = tag.strip().lstrip("vV").split("+", 1)[0]
+    match = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-(.+)|([a-zA-Z]+\d+))?$", cleaned)
     if not match:
-        return (0, 0, 0, 0)
+        return (0, 0, 0, 0, ())
     major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
-    is_stable = 0 if "-" in cleaned.split("+", 1)[0] else 1
-    return (major, minor, patch, is_stable)
+    pre_raw = match.group(4) or match.group(5)
+    if not pre_raw:
+        return (major, minor, patch, 1, ())
+    parts: list[tuple[int, int | str]] = []
+    for token in re.split(r"[.-]|(?<=[a-zA-Z])(?=\d)", pre_raw):
+        if not token:
+            continue
+        if token.isdigit():
+            parts.append((0, int(token)))
+        else:
+            parts.append((1, token.lower()))
+    return (major, minor, patch, 0, tuple(parts))
 
 
 def _pick_installer_asset(assets: list[dict[str, Any]]) -> str | None:
@@ -51,6 +64,39 @@ def _pick_installer_asset(assets: list[dict[str, Any]]) -> str | None:
             if url and re.search(ext_pattern, name, re.IGNORECASE):
                 return url
     return None
+
+
+def _parse_sha256_manifest(raw_text: str, expected_filename: str) -> str:
+    lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+    if len(lines) != 1:
+        raise ValueError("Invalid update checksum file format")
+    parts = lines[0].split(None, 1)
+    if len(parts) != 2:
+        raise ValueError("Checksum file must include SHA-256 and installer filename")
+    digest_hex, listed_name = parts[0], parts[1].lstrip("*").strip()
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", digest_hex):
+        raise ValueError("Invalid SHA-256 checksum format")
+    if listed_name != expected_filename:
+        raise ValueError("Checksum filename does not match installer")
+    return digest_hex.lower()
+
+
+def _validate_update_url(download_url: str) -> tuple[str, str]:
+    clean_url = str(download_url or "").strip()
+    parsed = urllib.parse.urlparse(clean_url)
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.query
+        or parsed.fragment
+        or not clean_url.startswith(ALLOWED_DOWNLOAD_PREFIXES)
+    ):
+        raise ValueError("Unsupported update download URL")
+    filename = Path(parsed.path).name
+    if not filename or ".." in parsed.path.split("/") or not (filename.endswith("-setup.exe") or filename.endswith(".msi")):
+        raise ValueError("Update URL must point to a Windows installer")
+    return clean_url, filename
 
 
 class DesktopBridge:
@@ -291,23 +337,66 @@ class DesktopBridge:
         }
 
     def launch_app_update(self, download_url: str) -> dict[str, Any]:
-        clean_url = str(download_url or "").strip()
-        if not clean_url.startswith(ALLOWED_DOWNLOAD_PREFIXES):
-            raise ValueError("Unsupported update download URL")
-        filename = Path(urllib.parse.urlparse(clean_url).path).name
-        if not filename or not (filename.endswith("-setup.exe") or filename.endswith(".msi")):
-            raise ValueError("Update URL must point to a Windows installer")
+        clean_url, filename = _validate_update_url(download_url)
+        checksum_url = f"{clean_url}.sha256"
+        checksum_req = urllib.request.Request(
+            checksum_url,
+            headers={"User-Agent": f"MCPCode/{__version__}"},
+        )
+        try:
+            with urllib.request.urlopen(checksum_req, timeout=20) as resp:
+                checksum_raw = resp.read(MAX_CHECKSUM_BYTES + 1)
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise ValueError(f"Could not fetch installer checksum (.sha256): {exc}") from exc
+        if len(checksum_raw) > MAX_CHECKSUM_BYTES:
+            raise ValueError("Installer checksum file is too large")
+        expected_sha256 = _parse_sha256_manifest(checksum_raw.decode("utf-8", errors="strict"), filename)
+
         safe_name = re.sub(r"[^A-Za-z0-9._-]", "_", filename)
-        dest = Path(tempfile.gettempdir()) / f"mcpcode-update-{safe_name}"
+        private_dir = Path(tempfile.mkdtemp(prefix="mcpcode-update-"))
+        part_path = private_dir / f"{safe_name}.part"
+        dest = private_dir / safe_name
         req = urllib.request.Request(
             clean_url,
             headers={"User-Agent": f"MCPCode/{__version__}"},
         )
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            dest.write_bytes(resp.read())
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                content_length = None
+                headers = getattr(resp, "headers", None)
+                if headers is not None and hasattr(headers, "get"):
+                    content_length = headers.get("Content-Length")
+                if content_length is not None:
+                    try:
+                        if int(content_length) > MAX_INSTALLER_BYTES:
+                            raise ValueError("Installer exceeds maximum allowed size (250 MiB)")
+                    except ValueError as exc:
+                        if "250 MiB" in str(exc):
+                            raise
+                hasher = hashlib.sha256()
+                total_read = 0
+                with part_path.open("wb") as handle:
+                    while True:
+                        chunk = resp.read(64 * 1024)
+                        if not chunk:
+                            break
+                        total_read += len(chunk)
+                        if total_read > MAX_INSTALLER_BYTES:
+                            raise ValueError("Installer exceeds maximum allowed size (250 MiB)")
+                        hasher.update(chunk)
+                        handle.write(chunk)
+            if total_read == 0:
+                raise ValueError("Downloaded installer is empty")
+            if hasher.hexdigest().lower() != expected_sha256:
+                raise ValueError("Installer SHA-256 verification failed")
+            os.replace(part_path, dest)
+        except Exception:
+            shutil.rmtree(private_dir, ignore_errors=True)
+            raise
+
         if os.name == "nt":
             os.startfile(str(dest))  # type: ignore[attr-defined]
-        return {"launched": True, "path": str(dest)}
+        return {"launched": True, "path": str(dest), "sha256": expected_sha256}
 
     def close(self) -> None:
         self.stop_mcp()

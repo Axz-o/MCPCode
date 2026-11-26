@@ -1,7 +1,7 @@
 {
   "name": "mcp-code-liquid-ui",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.3.0-rc.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,6 +9,8 @@
     "check": "tsc -b --pretty false",
     "test:appearance": "node --test tests/appearance.test.mjs",
     "test:backend-response": "node --test tests/backend-response.test.mjs",
+    "test:tunnel-onboarding": "node --test tests/tunnel-onboarding.test.mjs",
+    "test:tunnel": "node --test tests/tunnel-onboarding.test.mjs",
     "tauri": "tauri",
     "lint": "oxlint",
     "preview": "vite preview",

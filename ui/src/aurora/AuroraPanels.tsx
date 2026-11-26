@@ -8,7 +8,7 @@ import {
   ExternalLink, Folder, Globe, Layers3, Palette, Plus, RefreshCw, Search,
   Server, ShieldCheck, Sparkles, Terminal, X
 } from 'lucide-react'
-import type { AppUpdateInfo, Snapshot, TunnelConfig, TunnelDiagnoseResult, TunnelStatus } from '../api'
+import { deriveTunnelProfileActionState, deriveTunnelStepState, formatTunnelInstallProgress, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelProfileActionState, type TunnelStatus } from '../api'
 import type { AccentColor } from '../appearance'
 import { MicoAvatar } from '../MicoAvatar'
 import { DiffReviewList } from './DiffReview'
@@ -1274,6 +1274,9 @@ export function AuroraSettingsPage({
   tunnel,
   tunnelDiagnosis,
   tunnelDiagnosing,
+  tunnelInstalling,
+  tunnelInstallError,
+  tunnelProfileState,
   pendingChanges,
   diffs,
   actionBusy,
@@ -1286,6 +1289,8 @@ export function AuroraSettingsPage({
   onRemoveProviderKey,
   onToggleMcp,
   onTunnelSave,
+  onTunnelInstallOfficial,
+  onTunnelInitProfile,
   onTunnelSetKey,
   onTunnelClearKey,
   onTunnelToggle,
@@ -1311,6 +1316,9 @@ export function AuroraSettingsPage({
   tunnel: TunnelStatus | null
   tunnelDiagnosis: TunnelDiagnoseResult | null
   tunnelDiagnosing: boolean
+  tunnelInstalling: boolean
+  tunnelInstallError: string | null
+  tunnelProfileState: TunnelProfileActionState
   pendingChanges: AuroraChange[]
   diffs: Record<number, string>
   actionBusy: boolean
@@ -1323,6 +1331,8 @@ export function AuroraSettingsPage({
   onRemoveProviderKey: (provider: ProviderId) => Promise<void>
   onToggleMcp: (port: number) => void
   onTunnelSave: (config: TunnelConfig) => Promise<boolean>
+  onTunnelInstallOfficial: () => Promise<boolean>
+  onTunnelInitProfile: (tunnelId: string) => Promise<boolean>
   onTunnelSetKey: (key: string) => Promise<boolean>
   onTunnelClearKey: () => Promise<void>
   onTunnelToggle: () => void
@@ -1340,6 +1350,7 @@ export function AuroraSettingsPage({
   const [profileDraft, setProfileDraft] = useState(tunnel?.config.profile ?? 'mcp-code')
   const [portDraft, setPortDraft] = useState(String(tunnel?.config.mcp_port ?? 8765))
   const [tunnelKeyDraft, setTunnelKeyDraft] = useState('')
+  const [tunnelIdDraft, setTunnelIdDraft] = useState('')
   const [settingsQuery, setSettingsQuery] = useState('')
   const [mcpDetailsOpen, setMcpDetailsOpen] = useState(false)
   const [mcpCopied, setMcpCopied] = useState(false)
@@ -1417,6 +1428,27 @@ export function AuroraSettingsPage({
   const tunnelMissingExecutable = !tunnelExeOk || Boolean(
     tunnel?.error && /tunnel-client|executable|not found|cannot find|path|nie mozna|nie znaleziono/i.test(tunnel.error)
   )
+  const tunnelStep = deriveTunnelStepState({
+    tunnel,
+    tunnelInstalling,
+    tunnelInstallError,
+    mcpRunning,
+  })
+  const isInstallingTunnel = tunnelStep.isInstalling
+  const installProgressText = isInstallingTunnel
+    ? (formatTunnelInstallProgress(tunnel?.install) ?? 'Downloading official tunnel client…')
+    : null
+  const installErrorText = tunnelStep.installError
+  const installProgressPct = tunnel?.install?.active && tunnel.install.total_bytes && tunnel.install.total_bytes > 0
+    ? Math.min(100, Math.round((tunnel.install.downloaded_bytes / tunnel.install.total_bytes) * 100))
+    : null
+  const downloadBtnLabel = tunnelStep.downloadButtonLabel
+  const tunnelProfileAction = deriveTunnelProfileActionState({
+    tunnel,
+    mcpRunning,
+    tunnelIdDraft,
+    profileState: tunnelProfileState,
+  })
   const tunnelStage = !mcpRunning
     ? 1
     : !tunnelExeOk || !tunnelProfileOk
@@ -1486,6 +1518,11 @@ export function AuroraSettingsPage({
     }
   }
 
+  async function installOfficialTunnelClient() {
+    const installed = await onTunnelInstallOfficial()
+    if (installed) setTunnelAdvancedOpen(false)
+  }
+
   async function submitTunnelConfig(event: React.FormEvent) {
     event.preventDefault()
     if (actionBusy) return
@@ -1504,6 +1541,13 @@ export function AuroraSettingsPage({
     if (!tunnelKeyDraft.trim() || actionBusy) return
     const ok = await onTunnelSetKey(tunnelKeyDraft.trim())
     if (ok) setTunnelKeyDraft('')
+  }
+
+  async function submitTunnelProfile(event: React.FormEvent) {
+    event.preventDefault()
+    if (!tunnelProfileAction.canCreate || actionBusy) return
+    const ok = await onTunnelInitProfile(tunnelIdDraft)
+    if (ok) setTunnelIdDraft('')
   }
 
   return (
@@ -1913,16 +1957,26 @@ export function AuroraSettingsPage({
                               <small>
                                 {tunnelConnected
                                   ? 'Tunnel connected and forwarding to Local MCP.'
-                                  : !tunnelExeOk
-                                    ? 'Select tunnel-client.exe so ChatGPT can reach your PC.'
-                                    : !tunnelProfileOk
-                                      ? 'Tunnel profile needs attention — switch to Advanced to fix.'
-                                      : !credential
-                                        ? 'Open OpenAI Tunnels, copy your Runtime API Key, and paste it below.'
-                                        : tunnelStarting
-                                          ? 'Connecting tunnel…'
-                                          : 'Key saved! Click Start tunnel to go online.'}
+                                  : isInstallingTunnel
+                                    ? installProgressText
+                                    : !tunnelExeOk
+                                      ? tunnelStep.statusSummary
+                                      : !tunnelProfileOk
+                                        ? 'tunnel-client.exe is ready, but an existing valid "mcp-code" profile is still required (see Setup guide / Advanced).'
+                                        : !credential
+                                          ? 'Open OpenAI Tunnels, copy your Runtime API Key, and paste it below.'
+                                          : tunnelStarting
+                                            ? 'Connecting tunnel…'
+                                            : 'Key saved! Click Start tunnel to go online.'}
                               </small>
+                              {isInstallingTunnel && installProgressPct !== null && (
+                                <div className="aurora-simple-progress" aria-hidden="true">
+                                  <div className="aurora-simple-progress-bar" style={{ width: `${installProgressPct}%` }} />
+                                </div>
+                              )}
+                              {installErrorText && !tunnelExeOk && (
+                                <p className="aurora-settings-error" role="alert">{installErrorText}</p>
+                              )}
                             </div>
                             <div className="aurora-guided-step-actions">
                               <button
@@ -1934,14 +1988,24 @@ export function AuroraSettingsPage({
                                 <ExternalLink size={11} />
                               </button>
                               {!tunnelExeOk ? (
-                                <button
-                                  type="button"
-                                  className="aurora-btn-primary"
-                                  disabled={actionBusy}
-                                  onClick={() => void browseTunnelExecutable()}
-                                >
-                                  Choose file
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    className="aurora-btn-primary"
+                                    disabled={actionBusy || isInstallingTunnel}
+                                    onClick={() => void installOfficialTunnelClient()}
+                                  >
+                                    {downloadBtnLabel}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="aurora-btn-secondary"
+                                    disabled={actionBusy || isInstallingTunnel}
+                                    onClick={() => void browseTunnelExecutable()}
+                                  >
+                                    Choose file
+                                  </button>
+                                </>
                               ) : !tunnelProfileOk ? (
                                 <button
                                   type="button"
@@ -1980,6 +2044,44 @@ export function AuroraSettingsPage({
                               ) : null}
                             </div>
                           </div>
+
+                          {tunnelExeOk && !tunnelProfileOk && (
+                            <div className="aurora-simple-inline-key">
+                              <form className="aurora-key-form aurora-tunnel-key-form" onSubmit={event => void submitTunnelProfile(event)}>
+                                <input
+                                  type="text"
+                                  value={tunnelIdDraft}
+                                  onChange={event => setTunnelIdDraft(event.target.value)}
+                                  placeholder="Paste existing Tunnel ID (tunnel_…)"
+                                  aria-label="Tunnel ID"
+                                />
+                                <button
+                                  type="submit"
+                                  className="aurora-btn-primary"
+                                  disabled={actionBusy || !tunnelProfileAction.canCreate}
+                                >
+                                  {tunnelProfileAction.buttonLabel}
+                                </button>
+                              </form>
+                              <small className="aurora-settings-hint">
+                                MCP Code does not create a tunnel on your OpenAI account — copy an existing Tunnel ID from OpenAI Platform Tunnels.
+                                {!mcpRunning || !tunnel?.official_executable_verified || !credential
+                                  ? ' Requires Local MCP running, verified official tunnel-client.exe, and saved Runtime API Key.'
+                                  : ''}
+                              </small>
+                              {tunnelProfileAction.validationError && (
+                                <p className="aurora-settings-error" role="alert">{tunnelProfileAction.validationError}</p>
+                              )}
+                              {tunnelProfileState.status !== 'idle' && tunnelProfileState.message && (
+                                <p
+                                  className={tunnelProfileState.status === 'success' ? 'aurora-settings-hint' : 'aurora-settings-error'}
+                                  role={tunnelProfileState.status === 'success' ? 'status' : 'alert'}
+                                >
+                                  {tunnelProfileState.message}
+                                </p>
+                              )}
+                            </div>
+                          )}
 
                           {showSimpleKeyForm && (
                             <div className="aurora-simple-inline-key">
@@ -2208,9 +2310,14 @@ export function AuroraSettingsPage({
                       <div className="aurora-conn-inline-error">
                         <p className="aurora-settings-error">{tunnel.error}</p>
                         {tunnelMissingExecutable && (
-                          <button type="button" className="aurora-btn-secondary" onClick={() => void browseTunnelExecutable()}>
-                            Choose file
-                          </button>
+                          <>
+                            <button type="button" className="aurora-btn-primary" disabled={actionBusy || isInstallingTunnel} onClick={() => void installOfficialTunnelClient()}>
+                              {downloadBtnLabel}
+                            </button>
+                            <button type="button" className="aurora-btn-secondary" disabled={actionBusy || isInstallingTunnel} onClick={() => void browseTunnelExecutable()}>
+                              Choose file
+                            </button>
+                          </>
                         )}
                       </div>
                     )}
@@ -2262,23 +2369,43 @@ export function AuroraSettingsPage({
                                   <div className="aurora-tunnel-step-copy">
                                     <strong>2. Tunnel client & profile</strong>
                                     <small>
-                                      {!tunnelExeOk
-                                        ? 'tunnel-client.exe was not found in PATH or standard folders.'
-                                        : !tunnelProfileOk
-                                          ? (tunnel?.profile_issue ?? `Missing valid profile "${tunnel?.config.profile ?? 'mcp-code'}".`)
-                                          : `Detected client and profile "${tunnel?.config.profile ?? 'mcp-code'}"${tunnel?.profile_mcp_url ? ` (${tunnel.profile_mcp_url})` : ''}.`}
+                                      {isInstallingTunnel
+                                        ? installProgressText
+                                        : !tunnelExeOk
+                                          ? 'tunnel-client.exe was not found. Download the official OpenAI component (Apache 2.0, SHA-256 verified) or choose an existing file; an existing mcp-code profile is still required.'
+                                          : !tunnelProfileOk
+                                            ? (tunnel?.profile_issue ?? `Missing valid profile "${tunnel?.config.profile ?? 'mcp-code'}".`)
+                                            : `Detected client and profile "${tunnel?.config.profile ?? 'mcp-code'}"${tunnel?.profile_mcp_url ? ` (${tunnel.profile_mcp_url})` : ''}.`}
                                     </small>
+                                    {isInstallingTunnel && installProgressPct !== null && (
+                                      <div className="aurora-simple-progress" aria-hidden="true">
+                                        <div className="aurora-simple-progress-bar" style={{ width: `${installProgressPct}%` }} />
+                                      </div>
+                                    )}
+                                    {installErrorText && !tunnelExeOk && (
+                                      <p className="aurora-settings-error" role="alert">{installErrorText}</p>
+                                    )}
                                   </div>
                                   <div className="aurora-tunnel-step-action">
                                     {!tunnelExeOk ? (
-                                      <button
-                                        type="button"
-                                        className={tunnelStage === 2 ? 'aurora-btn-primary' : 'aurora-btn-secondary'}
-                                        disabled={actionBusy}
-                                        onClick={() => void browseTunnelExecutable()}
-                                      >
-                                        Choose file
-                                      </button>
+                                      <>
+                                        <button
+                                          type="button"
+                                          className={tunnelStage === 2 ? 'aurora-btn-primary' : 'aurora-btn-secondary'}
+                                          disabled={actionBusy || isInstallingTunnel}
+                                          onClick={() => void installOfficialTunnelClient()}
+                                        >
+                                          {downloadBtnLabel}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="aurora-btn-secondary"
+                                          disabled={actionBusy || isInstallingTunnel}
+                                          onClick={() => void browseTunnelExecutable()}
+                                        >
+                                          Choose file
+                                        </button>
+                                      </>
                                     ) : tunnelProfileOk ? (
                                       <span className="aurora-tunnel-badge" data-tone="ok">Ready</span>
                                     ) : (
@@ -2292,6 +2419,40 @@ export function AuroraSettingsPage({
                                     )}
                                   </div>
                                 </div>
+                                {tunnelExeOk && !tunnelProfileOk && (
+                                  <div className="aurora-simple-inline-key">
+                                    <form className="aurora-key-form aurora-tunnel-key-form" onSubmit={event => void submitTunnelProfile(event)}>
+                                      <input
+                                        type="text"
+                                        value={tunnelIdDraft}
+                                        onChange={event => setTunnelIdDraft(event.target.value)}
+                                        placeholder="Paste existing Tunnel ID (tunnel_…)"
+                                        aria-label="Tunnel ID"
+                                      />
+                                      <button
+                                        type="submit"
+                                        className="aurora-btn-primary"
+                                        disabled={actionBusy || !tunnelProfileAction.canCreate}
+                                      >
+                                        {tunnelProfileAction.buttonLabel}
+                                      </button>
+                                    </form>
+                                    <small className="aurora-settings-hint">
+                                      MCP Code does not create a tunnel on your OpenAI account — paste an existing Tunnel ID from OpenAI Platform Tunnels.
+                                    </small>
+                                    {tunnelProfileAction.validationError && (
+                                      <p className="aurora-settings-error" role="alert">{tunnelProfileAction.validationError}</p>
+                                    )}
+                                    {tunnelProfileState.status !== 'idle' && tunnelProfileState.message && (
+                                      <p
+                                        className={tunnelProfileState.status === 'success' ? 'aurora-settings-hint' : 'aurora-settings-error'}
+                                        role={tunnelProfileState.status === 'success' ? 'status' : 'alert'}
+                                      >
+                                        {tunnelProfileState.message}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
                               {/* Step 3: Tunnel key */}
@@ -2411,9 +2572,14 @@ export function AuroraSettingsPage({
                                         <p className="aurora-tunnel-diag-next">{tunnelDiagnosis.next_step}</p>
                                         <div className="aurora-tunnel-diag-actions">
                                           {tunnelDiagnosis.category === 'missing_executable' && (
-                                            <button type="button" className="aurora-btn-secondary" onClick={() => void browseTunnelExecutable()}>
-                                              Choose file
-                                            </button>
+                                            <>
+                                              <button type="button" className="aurora-btn-primary" disabled={actionBusy || isInstallingTunnel} onClick={() => void installOfficialTunnelClient()}>
+                                                {downloadBtnLabel}
+                                              </button>
+                                              <button type="button" className="aurora-btn-secondary" disabled={actionBusy || isInstallingTunnel} onClick={() => void browseTunnelExecutable()}>
+                                                Choose file
+                                              </button>
+                                            </>
                                           )}
                                           {tunnelDiagnosis.category === 'local_mcp_unavailable' && !mcpRunning && (
                                             <button type="button" className="aurora-btn-secondary" onClick={() => onToggleMcp(effectivePort)}>

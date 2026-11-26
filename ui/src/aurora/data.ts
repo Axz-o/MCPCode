@@ -143,10 +143,20 @@ export function readPendingChanges(snapshot: Snapshot, projectId: number | null)
     .map(mapChange)
 }
 
+export type UndoActionState = {
+  status: 'busy' | 'conflict' | 'error'
+  message?: string
+}
+
 export function readApprovedChanges(snapshot: Snapshot, projectId: number | null): AuroraChange[] {
   if (projectId === null || !Array.isArray(snapshot.changes)) return []
   return snapshot.changes
-    .filter(item => item.project_id === projectId && item.status === 'approved' && Boolean(item.command_id))
+    .filter(
+      item =>
+        item.project_id === projectId &&
+        (item.status === 'approved' || item.status === 'rolled_back') &&
+        Boolean(item.command_id)
+    )
     .map(mapChange)
 }
 

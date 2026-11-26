@@ -110,3 +110,46 @@ def test_task_requires_permission_and_approval(workspace):
             break
         time.sleep(0.05)
     assert service.store.task(task["task_id"])["status"] == "passed"
+
+
+def test_rollback_conflict_after_manual_edit_leaves_file_untouched(workspace):
+    service, project_id, root = workspace
+    service.store.permissions(project_id, can_edit=True, can_delete=True)
+    change = service.stage(project_id, "write", "main.py", "two\n")
+    service.approve(change["change_id"])
+    assert (root / "main.py").read_text() == "two\n"
+
+    # Manual edit changes file digest after approval
+    (root / "main.py").write_text("manual edit\n")
+    with pytest.raises(PolicyError, match="Rollback conflict"):
+        service.rollback(change["change_id"])
+
+    assert (root / "main.py").read_text() == "manual edit\n"
+    assert service.store.change(change["change_id"])["status"] == "approved"
+
+
+def test_rollback_multiple_changes_same_file_order_and_conflict(workspace):
+    service, project_id, root = workspace
+    service.store.permissions(project_id, can_edit=True, can_delete=True)
+    first = service.stage(project_id, "write", "main.py", "two\n")
+    service.approve(first["change_id"])
+    second = service.stage(project_id, "write", "main.py", "three\n")
+    service.approve(second["change_id"])
+    assert (root / "main.py").read_text() == "three\n"
+
+    # Rolling back the older change while newer change is active must conflict without modifying disk
+    with pytest.raises(PolicyError, match="Rollback conflict"):
+        service.rollback(first["change_id"])
+    assert (root / "main.py").read_text() == "three\n"
+    assert service.store.change(first["change_id"])["status"] == "approved"
+
+    # Rolling back newest first succeeds, then older change can be rolled back in reverse order
+    res2 = service.rollback(second["change_id"])
+    assert res2 == {"change_id": second["change_id"], "status": "rolled_back"}
+    assert (root / "main.py").read_text() == "two\n"
+    assert service.store.change(second["change_id"])["status"] == "rolled_back"
+
+    res1 = service.rollback(first["change_id"])
+    assert res1 == {"change_id": first["change_id"], "status": "rolled_back"}
+    assert (root / "main.py").read_text() == "one\n"
+    assert service.store.change(first["change_id"])["status"] == "rolled_back"

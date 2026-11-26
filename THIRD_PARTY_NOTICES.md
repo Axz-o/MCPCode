@@ -35,3 +35,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 ## Tauri opener
 
 `@tauri-apps/plugin-opener` 2.7.3 and `tauri-plugin-opener` 2.7.3 open only the allowed ChatGPT URL from the Code workspace. License: MIT OR Apache-2.0. Source: https://github.com/tauri-apps/plugins-workspace/tree/v2/plugins/opener.
+
+## OpenAI Tunnel Client (`tunnel-client`)
+
+MCP Code does not bundle `tunnel-client.exe` in its repository or Windows installer. Instead, on user action (**Download official client**), it downloads the pinned official Windows x64 release (`v0.0.21`) from https://github.com/openai/tunnel-client/releases/download/v0.0.21/tunnel-client-v0.0.21-windows-amd64.zip, verifies SHA-256 checksums, and installs it into the user's local Tauri app configuration directory (`%APPDATA%\dev.mcpcode.liquid\tunnel-client\v0.0.21\`) with `LICENSE` and `NOTICE` preserved. Source: https://github.com/openai/tunnel-client. License: Apache License 2.0.

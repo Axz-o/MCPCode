@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-  mcp_code_liquid_lib::run();
+    mcp_code_liquid_lib::run();
 }

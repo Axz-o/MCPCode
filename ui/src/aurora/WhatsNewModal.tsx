@@ -23,6 +23,34 @@ export interface ReleaseHighlight {
 }
 
 const RELEASE_HIGHLIGHTS: Record<string, ReleaseHighlight> = {
+  '0.3.0': {
+    version: '0.3.0',
+    date: 'November 24, 2026',
+    groups: [
+      {
+        type: 'added',
+        label: 'New',
+        items: [
+          {
+            headline: 'Safe Undo Changes directly in Mico Chat.',
+            detail:
+              'Roll back individual approved changes by exact change ID with inline confirmation, conflict protection when files were edited later, and persistent Undone status.',
+          },
+        ],
+      },
+      {
+        type: 'changed',
+        label: 'Improved',
+        items: [
+          {
+            headline: 'Clearer Mico assistant response bubble.',
+            detail:
+              'Added a subtle translucent surface, crisp border, and balanced contrast in both Dark and Light mode while preserving Liquid and reduced motion.',
+          },
+        ],
+      },
+    ],
+  },
   '0.2.0': {
     version: '0.2.0',
     date: 'November 22, 2026',

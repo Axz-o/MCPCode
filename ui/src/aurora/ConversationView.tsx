@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, File, FileCode2, FileDiff, FileJson, FileText, Folder, KeyRound, Link2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, File, FileCode2, FileDiff, FileJson, FileText, Folder, KeyRound, Link2, RotateCcw, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Liquid } from 'liquid-gooey'
 import { ThinkingOrb } from 'thinking-orbs'
 import { MicoAvatar } from '../MicoAvatar'
 import { DiffTable, parseUnifiedDiff } from './DiffReview'
 import type {
-  AuroraChange, AuroraMessage, AuroraProject, ChatStatus, MicoBridgeStatus, MicoCommand
+  AuroraChange, AuroraMessage, AuroraProject, ChatStatus, MicoBridgeStatus, MicoCommand, UndoActionState
 } from './data'
 
 function formatTime(value: string) {
@@ -320,28 +320,23 @@ function splitPathParts(fullPath: string): { name: string; dir: string } {
 
 function AppliedChangesCard({
   changes,
+  undoStates,
+  onRollbackChange,
   reduced,
 }: {
   changes: AuroraChange[]
+  undoStates: Record<number, UndoActionState>
+  onRollbackChange: (changeId: number) => void
   reduced: boolean
 }) {
   const [expanded, setExpanded] = useState(true)
+  const [confirmingId, setConfirmingId] = useState<number | null>(null)
   if (changes.length === 0) return null
 
-  // Aggregate by path in chronological order using immutable snapshot stats from backend.
-  const byPath = new Map<string, { path: string; added: number; removed: number }>()
-  for (const ch of [...changes].reverse()) {
-    const prev = byPath.get(ch.path)
-    if (prev) {
-      prev.added += ch.addedLines
-      prev.removed += ch.removedLines
-    } else {
-      byPath.set(ch.path, { path: ch.path, added: ch.addedLines, removed: ch.removedLines })
-    }
-  }
-  const rows = Array.from(byPath.values())
-  const totalAdded = rows.reduce((sum, r) => sum + r.added, 0)
-  const totalRemoved = rows.reduce((sum, r) => sum + r.removed, 0)
+  const rows = [...changes].reverse()
+  const totalAdded = rows.reduce((sum, ch) => sum + ch.addedLines, 0)
+  const totalRemoved = rows.reduce((sum, ch) => sum + ch.removedLines, 0)
+  const activeCount = rows.filter(ch => ch.status === 'approved').length
 
   return (
     <div className="aurora-applied-card">
@@ -352,7 +347,8 @@ function AppliedChangesCard({
         onClick={() => setExpanded(v => !v)}
       >
         <strong className="aurora-applied-title">
-          {rows.length} {rows.length === 1 ? 'changed file' : 'changed files'}
+          {rows.length} {rows.length === 1 ? 'applied change' : 'applied changes'}
+          {activeCount < rows.length ? ` (${rows.length - activeCount} undone)` : ''}
         </strong>
         <span className="aurora-applied-stats">
           <span className="is-add">+{totalAdded}</span>
@@ -373,18 +369,76 @@ function AppliedChangesCard({
             exit={reduced ? undefined : { opacity: 0, height: 0 }}
             transition={{ duration: reduced ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
           >
-            {rows.map(row => {
-              const Icon = fileIconFor(row.path)
-              const { name, dir } = splitPathParts(row.path)
+            {rows.map(change => {
+              const Icon = fileIconFor(change.path)
+              const { name, dir } = splitPathParts(change.path)
+              const undoState = undoStates[change.id]
+              const isBusy = undoState?.status === 'busy'
+              const isUndone = change.status === 'rolled_back'
+              const isConfirming = confirmingId === change.id && change.status === 'approved' && !isBusy
+
               return (
-                <div key={row.path} className="aurora-applied-row">
-                  <Icon size={14} className="aurora-applied-icon" />
-                  <span className="aurora-applied-file">{name}</span>
-                  {dir && <span className="aurora-applied-dir">{dir}</span>}
-                  <span className="aurora-applied-stats aurora-applied-row-stats">
-                    <span className="is-add">+{row.added}</span>
-                    <span className="is-del">&minus;{row.removed}</span>
-                  </span>
+                <div key={change.id} className="aurora-applied-item">
+                  <div className="aurora-applied-row" data-undone={isUndone ? 'true' : 'false'}>
+                    <Icon size={14} className="aurora-applied-icon" />
+                    <span className="aurora-applied-file">{name}</span>
+                    {dir && <span className="aurora-applied-dir">{dir}</span>}
+                    <span className="aurora-applied-stats aurora-applied-row-stats">
+                      <span className="is-add">+{change.addedLines}</span>
+                      <span className="is-del">&minus;{change.removedLines}</span>
+                    </span>
+                    <div className="aurora-applied-actions">
+                      {isUndone ? (
+                        <span className="aurora-applied-undone">Undone</span>
+                      ) : change.status === 'approved' ? (
+                        isBusy ? (
+                          <button
+                            type="button"
+                            className="aurora-applied-undo-btn"
+                            disabled
+                            aria-busy="true"
+                          >
+                            Undoing…
+                          </button>
+                        ) : isConfirming ? (
+                          <div className="aurora-applied-confirm" role="group" aria-label={`Confirm undo for ${name}`}>
+                            <button
+                              type="button"
+                              className="aurora-applied-confirm-btn"
+                              onClick={() => {
+                                setConfirmingId(null)
+                                onRollbackChange(change.id)
+                              }}
+                            >
+                              Confirm undo
+                            </button>
+                            <button
+                              type="button"
+                              className="aurora-applied-cancel-btn"
+                              onClick={() => setConfirmingId(null)}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="aurora-applied-undo-btn"
+                            aria-label={`Undo change ${change.id} on ${name}`}
+                            onClick={() => setConfirmingId(change.id)}
+                          >
+                            <RotateCcw size={12} />
+                            <span>Undo</span>
+                          </button>
+                        )
+                      ) : null}
+                    </div>
+                  </div>
+                  {!isUndone && (undoState?.status === 'conflict' || undoState?.status === 'error') && undoState.message && (
+                    <div className="aurora-applied-feedback" data-tone={undoState.status} role="alert">
+                      {undoState.message}
+                    </div>
+                  )}
                 </div>
               )
             })}
@@ -643,6 +697,8 @@ function Message({
   command,
   nowMs,
   appliedChanges,
+  undoStates,
+  onRollbackChange,
 }: {
   item: AuroraMessage
   reduced: boolean
@@ -651,6 +707,8 @@ function Message({
   command: MicoCommand | null
   nowMs: number
   appliedChanges: AuroraChange[]
+  undoStates: Record<number, UndoActionState>
+  onRollbackChange: (changeId: number) => void
 }) {
   if (item.role === 'user') {
     const timedOut = isBridgeWaitTimedOut(command, nowMs)
@@ -689,7 +747,12 @@ function Message({
       <div className="aurora-message-content">
         <strong>Mico</strong>
         <AssistantBubble text={item.text} animateReveal={animateReveal} reduced={reduced} theme={theme} />
-        <AppliedChangesCard changes={appliedChanges} reduced={reduced} />
+        <AppliedChangesCard
+          changes={appliedChanges}
+          undoStates={undoStates}
+          onRollbackChange={onRollbackChange}
+          reduced={reduced}
+        />
         <time>{formatTime(item.createdAt)}</time>
       </div>
     </article>
@@ -793,6 +856,7 @@ export function ConversationView({
   micoBridge,
   pendingChanges,
   approvedChanges,
+  undoStates,
   diffs,
   actionBusy,
   busy,
@@ -814,6 +878,7 @@ export function ConversationView({
   onLoadDiff,
   onApproveChange,
   onRejectChange,
+  onRollbackChange,
   onApproveAllChanges,
   onRejectAllChanges,
   onRetry,
@@ -827,6 +892,7 @@ export function ConversationView({
   micoBridge: MicoBridgeStatus | null
   pendingChanges: AuroraChange[]
   approvedChanges: AuroraChange[]
+  undoStates: Record<number, UndoActionState>
   diffs: Record<number, string>
   actionBusy: boolean
   busy: boolean
@@ -848,6 +914,7 @@ export function ConversationView({
   onLoadDiff: (changeId: number) => void
   onApproveChange: (changeId: number) => void
   onRejectChange: (changeId: number) => void
+  onRollbackChange: (changeId: number) => void
   onApproveAllChanges?: (changeIds: number[]) => void
   onRejectAllChanges?: (changeIds: number[]) => void
   onRetry: () => void
@@ -1036,6 +1103,8 @@ export function ConversationView({
                 command={item.commandId ? (commandById.get(item.commandId) ?? null) : null}
                 nowMs={nowMs}
                 appliedChanges={item.role === 'assistant' && item.commandId ? approvedChanges.filter(c => c.commandId === item.commandId) : []}
+                undoStates={undoStates}
+                onRollbackChange={onRollbackChange}
               />
             ))}
             {(activeWorkingCommand || (busy && chatTransport === 'api')) && (

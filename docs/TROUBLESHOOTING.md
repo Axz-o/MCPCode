@@ -7,6 +7,8 @@
 
 ## Secure Tunnel fails to connect
 
+- **Download or reinstall `tunnel-client.exe`**: if `tunnel-client.exe` is missing or fails SHA-256 verification, click **Download official client** (or **Retry download**) in **Settings → Connections**. MCP Code downloads the pinned official OpenAI `v0.0.21` Windows x64 release (Apache License 2.0), verifies SHA-256 checksums before execution, and stores it under `%APPDATA%\dev.mcpcode.liquid\tunnel-client\v0.0.21\`. Selecting a local `tunnel-client.exe` manually via **Choose file** is available as an advanced option.
+- **Missing or mismatched `mcp-code` profile**: downloading `tunnel-client.exe` does not create a tunnel profile yet. Until the dedicated in-app profile wizard is added in a follow-up stage, make sure you have initialized a valid `mcp-code` profile (`tunnel-client init --profile mcp-code --tunnel-id <tunnel_id> --mcp-server-url http://127.0.0.1:8765/mcp`).
 - **Run Check configuration**: in **Settings → Connections → Secure Tunnel**, click **Check configuration** to verify `tunnel-client.exe`, profile `mcp-code`, and your **Tunnel Runtime API Key**.
 - **Verify the endpoint**: make sure **Local MCP** is `Running` on the same port configured in your tunnel profile (`8765` by default).
 - **Firewall / Antivirus**: allow `tunnel-client.exe` to open outbound HTTPS connections.

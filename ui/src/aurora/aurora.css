@@ -3457,11 +3457,26 @@
 .aurora-assistant-bubble {
   max-width: 100%;
   min-width: 0;
-  padding: 10px 14px;
+  padding: 11px 15px;
   border-radius: 16px;
   color: var(--a-text);
+  background: rgba(255, 255, 255, 0.048);
+  border: 1px solid rgba(255, 255, 255, 0.095);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 4px 16px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(10px);
   overflow-wrap: anywhere;
   overflow-x: hidden;
+}
+
+.aurora[data-theme="light"] .aurora-assistant-bubble,
+.aurora-conversation-view[data-theme="light"] .aurora-assistant-bubble {
+  background: rgba(244, 245, 248, 0.9);
+  border-color: rgba(22, 22, 24, 0.105);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.8),
+    0 4px 14px rgba(15, 23, 42, 0.06);
 }
 
 .aurora-message-paragraph {
@@ -4202,6 +4217,10 @@
   overflow: hidden;
 }
 
+.aurora-applied-item + .aurora-applied-item {
+  border-top: 1px solid color-mix(in srgb, var(--a-line) 55%, transparent);
+}
+
 .aurora-applied-row {
   display: flex;
   align-items: center;
@@ -4211,8 +4230,9 @@
   min-width: 0;
 }
 
-.aurora-applied-row + .aurora-applied-row {
-  border-top: 1px solid color-mix(in srgb, var(--a-line) 55%, transparent);
+.aurora-applied-row[data-undone="true"] .aurora-applied-file,
+.aurora-applied-row[data-undone="true"] .aurora-applied-dir {
+  opacity: 0.65;
 }
 
 .aurora-applied-icon {
@@ -4221,6 +4241,9 @@
 }
 
 .aurora-applied-file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-weight: 500;
   color: var(--a-text);
   white-space: nowrap;
@@ -4238,6 +4261,105 @@
 .aurora-applied-row-stats {
   margin-left: auto;
   flex-shrink: 0;
+}
+
+.aurora-applied-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 8px;
+  flex-shrink: 0;
+}
+
+.aurora-applied-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.aurora-applied-undo-btn,
+.aurora-applied-confirm-btn,
+.aurora-applied-cancel-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, opacity 140ms ease;
+}
+
+.aurora-applied-undo-btn,
+.aurora-applied-cancel-btn {
+  border: 1px solid var(--a-line-strong);
+  background: transparent;
+  color: var(--a-secondary);
+}
+
+.aurora-applied-undo-btn:hover:not(:disabled),
+.aurora-applied-cancel-btn:hover:not(:disabled) {
+  background: var(--a-hover);
+  color: var(--a-text);
+  border-color: var(--a-composer-focus);
+}
+
+.aurora-applied-undo-btn:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.aurora-applied-confirm-btn {
+  border: 1px solid rgba(239, 68, 68, 0.38);
+  background: rgba(239, 68, 68, 0.14);
+  color: #fca5a5;
+}
+
+.aurora[data-theme="light"] .aurora-applied-confirm-btn {
+  color: #b91c1c;
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(220, 38, 38, 0.32);
+}
+
+.aurora-applied-confirm-btn:hover {
+  background: rgba(239, 68, 68, 0.22);
+}
+
+.aurora-applied-undone {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--a-muted);
+  background: var(--a-hover);
+  border: 1px solid var(--a-line-strong);
+}
+
+.aurora-applied-feedback {
+  padding: 5px 11px 7px 32px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.aurora-applied-feedback[data-tone="conflict"] {
+  color: #fbbf24;
+}
+
+.aurora-applied-feedback[data-tone="error"] {
+  color: #f87171;
+}
+
+.aurora[data-theme="light"] .aurora-applied-feedback[data-tone="conflict"] {
+  color: #b45309;
+}
+
+.aurora[data-theme="light"] .aurora-applied-feedback[data-tone="error"] {
+  color: #b91c1c;
 }
 
 /* ─── Onboarding & Local Profile Intro ─────────────────────────────────── */

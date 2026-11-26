@@ -10,7 +10,7 @@ import {
   Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
   RefreshCw, Settings2, Square, UserRound, X
 } from 'lucide-react'
-import { addedProjectId, call, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelStatus } from '../api'
+import { addedProjectId, call, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelProfileActionState, type TunnelStatus } from '../api'
 import { loadAppearance, saveAppearance, type ProjectColor, type ProjectIconName } from '../appearance'
 import { getProjectAppearance, loadProjectAppearances, saveProjectAppearances } from '../projectAppearance'
 import {
@@ -29,7 +29,8 @@ import {
 import {
   readApprovedChanges, readMessages, readPendingChanges, readProjects, readWorkspaceMeta,
   type AuroraMessage, type AuroraProject, type AuroraWorkspaceMeta,
-  type ChatMessageRecord, type ChatStatus, type EffortLevel, type MicoBridgeStatus, type ProviderId
+  type ChatMessageRecord, type ChatStatus, type EffortLevel, type MicoBridgeStatus, type ProviderId,
+  type UndoActionState
 } from './data'
 import './aurora.css'
 
@@ -90,6 +91,9 @@ export default function AuroraApp() {
   const [micoBridge, setMicoBridge] = useState<MicoBridgeStatus | null>(null)
   const [tunnelDiagnosis, setTunnelDiagnosis] = useState<TunnelDiagnoseResult | null>(null)
   const [tunnelDiagnosing, setTunnelDiagnosing] = useState(false)
+  const [tunnelInstalling, setTunnelInstalling] = useState(false)
+  const [tunnelInstallError, setTunnelInstallError] = useState<string | null>(null)
+  const [tunnelProfileState, setTunnelProfileState] = useState<TunnelProfileActionState>({ status: 'idle', message: null })
   const [diffs, setDiffs] = useState<Record<number, string>>({})
   const [actionBusy, setActionBusy] = useState(false)
   const [actionNotice, setActionNotice] = useState<string | null>(null)
@@ -127,7 +131,7 @@ export default function AuroraApp() {
     void checkUpdates()
   }, [checkUpdates])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
-  const [appVersion, setAppVersion] = useState('0.2.0')
+  const [appVersion, setAppVersion] = useState('0.3.0-rc.1')
   const [showWhatsNew, setShowWhatsNew] = useState(false)
   const [whatsNewPrevVersion, setWhatsNewPrevVersion] = useState<string | null>(null)
   const [installingUpdate, setInstallingUpdate] = useState(false)
@@ -150,7 +154,6 @@ export default function AuroraApp() {
     const target = updateInfo.download_url || updateInfo.release_url
     const allowedReleasePrefixes = [
       'https://github.com/Axz-o/MCPCode/releases/download/',
-      'https://github.com/ax-labs/MCPCode/releases/download/',
     ]
     if (
       updateInfo.download_url &&
@@ -169,6 +172,7 @@ export default function AuroraApp() {
     void openUrl(target).catch(() => window.open(target, '_blank', 'noopener,noreferrer'))
   }
   const [drafts, setDrafts] = useState<Record<number, string>>({})
+  const [undoStates, setUndoStates] = useState<Record<number, UndoActionState>>({})
   const [sidebarOpen, setSidebarOpen] = useState(true)
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [navHistory, setNavHistory] = useState<{ entries: NavEntry[]; index: number }>({
@@ -180,6 +184,8 @@ export default function AuroraApp() {
   const refreshSeqRef = useRef(0)
   const selectSeqRef = useRef(0)
   const setActiveQueueRef = useRef<Promise<void>>(Promise.resolve())
+  const undoBusyRef = useRef<Set<number>>(new Set())
+  const tunnelProfileBusyRef = useRef(false)
   const historyCacheRef = useRef<Map<number, AuroraMessage[]>>(new Map())
   const scrollPositionsRef = useRef<Map<number, number>>(new Map())
 
@@ -683,6 +689,67 @@ export default function AuroraApp() {
     }
   }
 
+  useEffect(() => {
+    if (!tunnelInstalling) return
+    const timer = window.setInterval(() => {
+      void invoke<TunnelStatus>('tunnel_status').then(setTunnel).catch(() => {})
+    }, 500)
+    return () => window.clearInterval(timer)
+  }, [tunnelInstalling])
+
+  async function installOfficialTunnel(): Promise<boolean> {
+    if (tunnelInstalling) return false
+    setTunnelInstalling(true)
+    setTunnelInstallError(null)
+    setActionBusy(true)
+    setActionNotice('Downloading official tunnel client (v0.0.21)…')
+    try {
+      const next = await invoke<TunnelStatus>('tunnel_install_official')
+      setTunnel(next)
+      setTunnelDiagnosis(null)
+      setTunnelInstallError(null)
+      setActionNotice('Official tunnel client v0.0.21 downloaded and verified (SHA-256). Continue with the profile and key steps.')
+      return true
+    } catch (cause) {
+      const message = String(cause)
+      setTunnelInstallError(message)
+      setActionNotice(message)
+      void invoke<TunnelStatus>('tunnel_status').then(setTunnel).catch(() => {})
+      return false
+    } finally {
+      setTunnelInstalling(false)
+      setActionBusy(false)
+    }
+  }
+
+  async function initTunnelProfile(tunnelId: string): Promise<boolean> {
+    if (tunnelProfileBusyRef.current) return false
+    tunnelProfileBusyRef.current = true
+    setTunnelProfileState({ status: 'creating', message: null })
+    setActionBusy(true)
+    setActionNotice(null)
+    try {
+      const next = await invoke<TunnelStatus>('tunnel_init_profile', { tunnelId })
+      setTunnel(next)
+      setTunnelDiagnosis(null)
+      setTunnelProfileState({ status: 'success', message: 'mcp-code profile created and verified.' })
+      setActionNotice('mcp-code profile is ready.')
+      return true
+    } catch (cause) {
+      const raw = String(cause)
+      const isConflict = /conflict|already exists|different/i.test(raw)
+      setTunnelProfileState({
+        status: isConflict ? 'conflict' : 'error',
+        message: raw,
+      })
+      setActionNotice(raw)
+      return false
+    } finally {
+      tunnelProfileBusyRef.current = false
+      setActionBusy(false)
+    }
+  }
+
   async function setTunnelKey(key: string): Promise<boolean> {
     setActionBusy(true)
     setActionNotice(null)
@@ -801,6 +868,36 @@ export default function AuroraApp() {
       setActionNotice(String(cause))
     } finally {
       setActionBusy(false)
+    }
+  }
+
+  async function rollbackChange(changeId: number) {
+    if (undoBusyRef.current.has(changeId)) return
+    undoBusyRef.current.add(changeId)
+    setUndoStates(current => ({ ...current, [changeId]: { status: 'busy' } }))
+    try {
+      await call('rollback_change', { change_id: changeId })
+      await refresh()
+      setUndoStates(current => {
+        if (!(changeId in current)) return current
+        const next = { ...current }
+        delete next[changeId]
+        return next
+      })
+    } catch (cause) {
+      const raw = cause instanceof Error ? cause.message : String(cause)
+      const isConflict = /rollback conflict|only approved changes can be rolled back/i.test(raw)
+      setUndoStates(current => ({
+        ...current,
+        [changeId]: {
+          status: isConflict ? 'conflict' : 'error',
+          message: isConflict
+            ? 'Cannot undo because the file was modified after this change was approved.'
+            : 'Unable to undo this change right now. The file was left unchanged.',
+        },
+      }))
+    } finally {
+      undoBusyRef.current.delete(changeId)
     }
   }
 
@@ -1135,6 +1232,9 @@ export default function AuroraApp() {
                 tunnel={tunnel}
                 tunnelDiagnosis={tunnelDiagnosis}
                 tunnelDiagnosing={tunnelDiagnosing}
+                tunnelInstalling={tunnelInstalling}
+                tunnelInstallError={tunnelInstallError}
+                tunnelProfileState={tunnelProfileState}
                 pendingChanges={pendingChanges}
                 diffs={diffs}
                 actionBusy={actionBusy}
@@ -1147,6 +1247,8 @@ export default function AuroraApp() {
                 onRemoveProviderKey={removeProviderKey}
                 onToggleMcp={port => void toggleMcp(port)}
                 onTunnelSave={saveTunnelConfig}
+                onTunnelInstallOfficial={installOfficialTunnel}
+                onTunnelInitProfile={initTunnelProfile}
                 onTunnelSetKey={setTunnelKey}
                 onTunnelClearKey={clearTunnelKey}
                 onTunnelToggle={() => void toggleTunnel()}
@@ -1247,6 +1349,7 @@ export default function AuroraApp() {
                   micoBridge={micoBridge}
                   pendingChanges={pendingChanges}
                   approvedChanges={approvedChanges}
+                  undoStates={undoStates}
                   diffs={diffs}
                   actionBusy={actionBusy}
                   busy={busy}
@@ -1273,6 +1376,7 @@ export default function AuroraApp() {
                   onLoadDiff={id => void loadDiff(id)}
                   onApproveChange={id => void approveChange(id)}
                   onRejectChange={id => void rejectChange(id)}
+                  onRollbackChange={id => void rollbackChange(id)}
                   onApproveAllChanges={ids => void approveAllChanges(ids)}
                   onRejectAllChanges={ids => void rejectAllChanges(ids)}
                   onRetry={() => void refresh()}
