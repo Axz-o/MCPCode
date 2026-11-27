@@ -1,6 +1,7 @@
 """Private JSON-line desktop bridge. Never bind a management HTTP port."""
 from __future__ import annotations
 
+import asyncio
 import difflib
 import hashlib
 import json
@@ -21,10 +22,11 @@ from typing import Any
 import uvicorn
 
 from . import __version__
-from .server import create_server
+from .server import create_server, local_token
 from .service import Service
 from .chat import ChatRuntime
 from .tasks import TaskRunner, detect
+from .zero_friction import DEFAULT_GATEWAY_URL, DesktopRelayAgent, resolve_gateway_url
 
 MAX_REQUEST = 2_500_000
 MAX_INSTALLER_BYTES = 250 * 1024 * 1024
@@ -109,6 +111,14 @@ class DesktopBridge:
         self.port: int | None = None
         self.guard = None
         self.server_error: str | None = None
+        self._zf_lock = threading.Lock()
+        self._zf_loop: asyncio.AbstractEventLoop | None = None
+        self._zf_thread: threading.Thread | None = None
+        self._zf_agent: DesktopRelayAgent | None = None
+        self._zf_project_id: int | None = None
+        self._zf_pairing_code: str | None = None
+        self._zf_pairing_expires_at: float | None = None
+        self._zf_error: str | None = None
 
     def status(self) -> dict[str, Any]:
         running = bool(self.server and self.server_thread and self.server_thread.is_alive() and self.server.started)
@@ -243,6 +253,10 @@ class DesktopBridge:
             "git_status": service.git,
             "check_app_update": self.check_app_update,
             "launch_app_update": self.launch_app_update,
+            "zf_status": self.zf_status,
+            "zf_connect": self.zf_connect,
+            "zf_new_pairing_code": self.zf_new_pairing_code,
+            "zf_disconnect": self.zf_disconnect,
         }
         action = methods.get(method)
         if action is None:
@@ -398,7 +412,144 @@ class DesktopBridge:
             os.startfile(str(dest))  # type: ignore[attr-defined]
         return {"launched": True, "path": str(dest), "sha256": expected_sha256}
 
+    def zf_status(self) -> dict[str, Any]:
+        with self._zf_lock:
+            agent = self._zf_agent
+            project_id = self._zf_project_id
+            pairing_code = self._zf_pairing_code
+            expires_at = self._zf_pairing_expires_at
+            error = self._zf_error
+
+        project = None
+        if project_id is not None:
+            try:
+                project = self.service.store.project(project_id)
+            except Exception:
+                project = None
+
+        now = time.monotonic()
+        expires_in = max(0, int(expires_at - now)) if expires_at is not None else None
+        if expires_in == 0:
+            pairing_code = None
+
+        state = agent.connection_state if agent is not None else ("error" if error else "disconnected")
+        return {
+            "state": state,
+            "project_id": project_id,
+            "project_name": project["name"] if project else None,
+            "project_root": project["root"] if project else None,
+            "pairing_code": pairing_code,
+            "pairing_expires_in": expires_in,
+            "mcp_url": f"{resolve_gateway_url(DEFAULT_GATEWAY_URL)}/mcp",
+            "error": error,
+            "read_only": True,
+        }
+
+    def _ensure_zf_loop(self) -> asyncio.AbstractEventLoop:
+        if self._zf_loop is not None and self._zf_thread is not None and self._zf_thread.is_alive():
+            return self._zf_loop
+        loop = asyncio.new_event_loop()
+        ready = threading.Event()
+
+        def _runner() -> None:
+            asyncio.set_event_loop(loop)
+            ready.set()
+            loop.run_forever()
+
+        thread = threading.Thread(target=_runner, name="zf-gateway-loop", daemon=True)
+        thread.start()
+        ready.wait(timeout=5.0)
+        self._zf_loop = loop
+        self._zf_thread = thread
+        return loop
+
+    def zf_connect(self, project_id: int) -> dict[str, Any]:
+        self.service.store.project(project_id)
+        mcp_stat = self.status()
+        if mcp_stat["state"] != "running":
+            mcp_stat = self.start_mcp(self.port or 8765)
+        endpoint = mcp_stat.get("endpoint") or f"http://127.0.0.1:{self.port or 8765}/mcp"
+
+        self.zf_disconnect(revoke=False)
+        loop = self._ensure_zf_loop()
+        secret_path = Path(self.service.store.path).with_name("zf_secrets.dpapi")
+        agent = DesktopRelayAgent(
+            gateway_url=resolve_gateway_url(DEFAULT_GATEWAY_URL),
+            secret_store_path=secret_path,
+            bound_project_id=project_id,
+            local_mcp_url=endpoint,
+            local_mcp_token=local_token(),
+            device_label="MCP Code Desktop",
+            protocol_mode="workers",
+            use_websocket=True,
+        )
+
+        async def _boot() -> dict[str, Any]:
+            await agent.start()
+            return await agent.request_pairing_code(ttl_seconds=300)
+
+        try:
+            pairing = asyncio.run_coroutine_threadsafe(_boot(), loop).result(timeout=20.0)
+            with self._zf_lock:
+                self._zf_agent = agent
+                self._zf_project_id = project_id
+                self._zf_pairing_code = str(pairing["code"])
+                self._zf_pairing_expires_at = time.monotonic() + int(pairing.get("expires_in", 300))
+                self._zf_error = None
+        except Exception as exc:
+            try:
+                asyncio.run_coroutine_threadsafe(agent.stop(), loop).result(timeout=5.0)
+            except Exception:
+                pass
+            with self._zf_lock:
+                self._zf_agent = None
+                self._zf_project_id = project_id
+                self._zf_pairing_code = None
+                self._zf_pairing_expires_at = None
+                self._zf_error = str(exc)[:300]
+            raise
+        return self.zf_status()
+
+    def zf_new_pairing_code(self) -> dict[str, Any]:
+        with self._zf_lock:
+            agent = self._zf_agent
+            loop = self._zf_loop
+        if agent is None or loop is None:
+            raise RuntimeError("Connect a project first")
+        pairing = asyncio.run_coroutine_threadsafe(agent.request_pairing_code(ttl_seconds=300), loop).result(timeout=15.0)
+        with self._zf_lock:
+            self._zf_pairing_code = str(pairing["code"])
+            self._zf_pairing_expires_at = time.monotonic() + int(pairing.get("expires_in", 300))
+            self._zf_error = None
+        return self.zf_status()
+
+    def zf_disconnect(self, revoke: bool = False) -> dict[str, Any]:
+        with self._zf_lock:
+            agent = self._zf_agent
+            loop = self._zf_loop
+            self._zf_agent = None
+            self._zf_pairing_code = None
+            self._zf_pairing_expires_at = None
+            self._zf_error = None
+        if agent is not None and loop is not None and loop.is_running():
+            try:
+                coro = agent.disconnect() if revoke else agent.stop()
+                asyncio.run_coroutine_threadsafe(coro, loop).result(timeout=8.0)
+            except Exception:
+                pass
+        return self.zf_status()
+
     def close(self) -> None:
+        self.zf_disconnect(revoke=False)
+        with self._zf_lock:
+            loop = self._zf_loop
+            thread = self._zf_thread
+            self._zf_loop = None
+            self._zf_thread = None
+        if loop is not None and loop.is_running():
+            loop.call_soon_threadsafe(loop.stop)
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2)
         self.stop_mcp()
 
 

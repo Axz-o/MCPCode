@@ -270,6 +270,18 @@ export interface TunnelDiagnoseResult {
   exit_code: number | null
 }
 
+export interface ZeroFrictionStatus {
+  state: 'disconnected' | 'connecting' | 'connected' | 'reconnecting' | 'error'
+  project_id: number | null
+  project_name: string | null
+  project_root: string | null
+  pairing_code: string | null
+  pairing_expires_in: number | null
+  mcp_url: string
+  error: string | null
+  read_only: boolean
+}
+
 export interface AppUpdateInfo {
   checked: boolean
   update_available: boolean

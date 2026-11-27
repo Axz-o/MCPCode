@@ -10,7 +10,7 @@ import {
   Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
   RefreshCw, Settings2, Square, UserRound, X
 } from 'lucide-react'
-import { addedProjectId, call, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelProfileActionState, type TunnelStatus } from '../api'
+import { addedProjectId, call, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelProfileActionState, type TunnelStatus, type ZeroFrictionStatus } from '../api'
 import { loadAppearance, saveAppearance, type ProjectColor, type ProjectIconName } from '../appearance'
 import { getProjectAppearance, loadProjectAppearances, saveProjectAppearances } from '../projectAppearance'
 import {
@@ -88,6 +88,7 @@ export default function AuroraApp() {
     }
   })
   const [tunnel, setTunnel] = useState<TunnelStatus | null>(null)
+  const [zeroFriction, setZeroFriction] = useState<ZeroFrictionStatus | null>(null)
   const [micoBridge, setMicoBridge] = useState<MicoBridgeStatus | null>(null)
   const [tunnelDiagnosis, setTunnelDiagnosis] = useState<TunnelDiagnoseResult | null>(null)
   const [tunnelDiagnosing, setTunnelDiagnosing] = useState(false)
@@ -234,10 +235,11 @@ export default function AuroraApp() {
   const refresh = useCallback(async () => {
     const seq = ++refreshSeqRef.current
     try {
-      const [nextSnapshot, status, nextTunnel] = await Promise.all([
+      const [nextSnapshot, status, nextTunnel, nextZf] = await Promise.all([
         call<Snapshot>('snapshot'),
         call<ChatStatus>('chat_status').catch(() => null),
         invoke<TunnelStatus>('tunnel_status').catch(() => null),
+        call<ZeroFrictionStatus>('zf_status').catch(() => null),
       ])
       if (seq !== refreshSeqRef.current) return
       const currentTarget = activeProjectIdRef.current
@@ -255,6 +257,7 @@ export default function AuroraApp() {
       setSnapshot(nextSnapshot)
       if (status) setChatStatus(status)
       if (nextTunnel) setTunnel(nextTunnel)
+      if (nextZf) setZeroFriction(nextZf)
       if (resolvedId !== null) {
         const [bridge, history] = await Promise.all([
           call<MicoBridgeStatus>('mico_bridge_status', { project_id: resolvedId }).catch(() => null),
@@ -443,10 +446,10 @@ export default function AuroraApp() {
     pushNav(id, 'chats')
   }
 
-  async function addProject() {
+  async function addProject(): Promise<number | null> {
     try {
       const root = await openDialog({ directory: true, multiple: false, title: 'Choose a project folder' })
-      if (!root || Array.isArray(root)) return
+      if (!root || Array.isArray(root)) return null
       const result = await call<unknown>('add_project', { root })
       const id = addedProjectId(result)
       if (id === null) throw new Error('Invalid project response')
@@ -460,8 +463,53 @@ export default function AuroraApp() {
       pushNav(id, 'chats')
       await call<unknown>('set_active', { project_id: id })
       if (selectSeqRef.current === seq) void refresh()
+      return id
     } catch (cause) {
       setError(`Could not add project: ${String(cause)}`)
+      return null
+    }
+  }
+
+  async function connectZeroFriction(targetProjectId: number): Promise<void> {
+    setActionBusy(true)
+    setActionNotice('Connecting to ChatGPT…')
+    try {
+      const next = await call<ZeroFrictionStatus>('zf_connect', { project_id: targetProjectId })
+      setZeroFriction(next)
+      setActionNotice('Connected — enter the pairing code in ChatGPT.')
+      void refresh()
+    } catch (cause) {
+      setError(`Could not connect: ${String(cause)}`)
+      setActionNotice(null)
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function newZeroFrictionPairingCode(): Promise<void> {
+    setActionBusy(true)
+    try {
+      const next = await call<ZeroFrictionStatus>('zf_new_pairing_code')
+      setZeroFriction(next)
+      setActionNotice('New one-time pairing code generated.')
+    } catch (cause) {
+      setError(`Could not generate pairing code: ${String(cause)}`)
+    } finally {
+      setActionBusy(false)
+    }
+  }
+
+  async function disconnectZeroFriction(): Promise<void> {
+    setActionBusy(true)
+    try {
+      const next = await call<ZeroFrictionStatus>('zf_disconnect', { revoke: false })
+      setZeroFriction(next)
+      setActionNotice('Disconnected from ChatGPT.')
+      void refresh()
+    } catch (cause) {
+      setError(`Could not disconnect: ${String(cause)}`)
+    } finally {
+      setActionBusy(false)
     }
   }
 
@@ -1227,9 +1275,11 @@ export default function AuroraApp() {
                 reduced={reduced}
                 reducedMotion={appearance.reducedMotion}
                 project={project}
+                projects={visibleProjects}
                 meta={meta}
                 chatStatus={chatStatus}
                 tunnel={tunnel}
+                zeroFriction={zeroFriction}
                 tunnelDiagnosis={tunnelDiagnosis}
                 tunnelDiagnosing={tunnelDiagnosing}
                 tunnelInstalling={tunnelInstalling}
@@ -1242,6 +1292,10 @@ export default function AuroraApp() {
                 onTheme={value => setAppearance(current => ({ ...current, theme: value }))}
                 onAccent={value => setAppearance(current => ({ ...current, accent: value }))}
                 onReducedMotion={value => setAppearance(current => ({ ...current, reducedMotion: value }))}
+                onAddProject={addProject}
+                onZfConnect={connectZeroFriction}
+                onZfNewPairingCode={newZeroFrictionPairingCode}
+                onZfDisconnect={disconnectZeroFriction}
                 onSaveProviderKey={saveProviderKey}
                 onVerifyProviderKey={verifyProviderKey}
                 onRemoveProviderKey={removeProviderKey}
@@ -1390,6 +1444,7 @@ export default function AuroraApp() {
                 meta={meta}
                 chatStatus={chatStatus}
                 tunnel={tunnel}
+                zeroFriction={zeroFriction}
                 onClose={() => setInspectorOpen(false)}
                 onOpenSettings={openSettings}
               />
@@ -1518,6 +1573,10 @@ export default function AuroraApp() {
             key="onboarding"
             initialProfile={profile}
             reduced={reduced}
+            projects={visibleProjects}
+            zeroFriction={zeroFriction}
+            onAddProject={addProject}
+            onConnectChatGPT={connectZeroFriction}
             onComplete={handleCompleteOnboarding}
             onSkip={handleSkipOnboarding}
           />

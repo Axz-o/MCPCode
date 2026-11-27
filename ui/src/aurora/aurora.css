@@ -4546,6 +4546,137 @@
   transform: scale(1.12);
 }
 
+.aurora-zf-status-row {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 4px;
+}
+
+.aurora-zf-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-surface);
+  color: var(--a-text-soft);
+}
+
+.aurora-zf-status-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--a-text-muted);
+}
+
+.aurora-zf-status-pill[data-state='connected'] i {
+  background: #22c55e;
+  box-shadow: 0 0 8px rgba(34, 197, 94, 0.55);
+}
+
+.aurora-zf-status-pill[data-state='connecting'] i,
+.aurora-zf-status-pill[data-state='reconnecting'] i {
+  background: #f59e0b;
+}
+
+.aurora-zf-status-pill[data-state='error'] i {
+  background: #ef4444;
+}
+
+.aurora-zf-onboarding-controls {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+.aurora-zf-project-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  max-width: 340px;
+}
+
+.aurora-zf-select {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-surface);
+  color: var(--a-text);
+  font-size: 13px;
+}
+
+.aurora-zf-code-box {
+  width: 100%;
+  max-width: 340px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.aurora-zf-code-label {
+  font-size: 11.5px;
+  color: var(--a-text-soft);
+}
+
+.aurora-zf-code-value {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 20px;
+  letter-spacing: 2px;
+  color: var(--a-text);
+}
+
+.aurora-zf-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.aurora-zf-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.aurora-zf-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.aurora-zf-code-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--a-line-strong);
+  background: var(--a-surface);
+}
+
+.aurora-zf-code-inline-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .aurora-onboarding-actions {
   display: flex;
   flex-direction: column;

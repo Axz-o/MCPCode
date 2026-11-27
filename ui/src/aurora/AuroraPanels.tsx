@@ -8,7 +8,7 @@ import {
   ExternalLink, Folder, Globe, Layers3, Palette, Plus, RefreshCw, Search,
   Server, ShieldCheck, Sparkles, Terminal, X
 } from 'lucide-react'
-import { deriveTunnelProfileActionState, deriveTunnelStepState, formatTunnelInstallProgress, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelProfileActionState, type TunnelStatus } from '../api'
+import { deriveTunnelProfileActionState, deriveTunnelStepState, formatTunnelInstallProgress, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelProfileActionState, type TunnelStatus, type ZeroFrictionStatus } from '../api'
 import type { AccentColor } from '../appearance'
 import { MicoAvatar } from '../MicoAvatar'
 import { DiffReviewList } from './DiffReview'
@@ -23,8 +23,6 @@ import {
 
 const REPO_URL = 'https://github.com/Axz-o/MCPCode'
 const GUIDES_URL = 'https://axz-o.github.io/MCPCode/guides/'
-const CONNECT_CHATGPT_GUIDE_URL = 'https://axz-o.github.io/MCPCode/guides/connect-chatgpt/'
-const CHATGPT_PLUGINS_URL = 'https://chatgpt.com/plugins'
 const TUNNEL_GUIDE_URL = 'https://developers.openai.com/api/docs/guides/secure-mcp-tunnels'
 const TUNNEL_RUNTIME_KEYS_URL = 'https://platform.openai.com/settings/organization/tunnels'
 
@@ -250,6 +248,7 @@ export function WorkspaceInspector({
   meta,
   chatStatus,
   tunnel,
+  zeroFriction = null,
   onClose,
   onOpenSettings,
 }: {
@@ -258,6 +257,7 @@ export function WorkspaceInspector({
   meta: AuroraWorkspaceMeta
   chatStatus: ChatStatus | null
   tunnel: TunnelStatus | null
+  zeroFriction?: ZeroFrictionStatus | null
   onClose: () => void
   onOpenSettings: (tab?: 'appearance' | 'connections' | 'permissions') => void
 }) {
@@ -316,13 +316,17 @@ export function WorkspaceInspector({
             </div>
           )}
           <div className="aurora-inspector-kv">
-            <span>Secure Tunnel</span>
+            <span>ChatGPT</span>
             <strong>
-              {tunnel?.state === 'connected'
+              {zeroFriction?.state === 'connected'
                 ? 'Connected'
-                : tunnel?.state === 'starting'
+                : zeroFriction?.state === 'connecting'
                   ? 'Connecting…'
-                  : 'Stopped'}
+                  : zeroFriction?.state === 'reconnecting'
+                    ? 'Reconnecting…'
+                    : tunnel?.state === 'connected'
+                      ? 'Tunnel connected'
+                      : 'Not connected'}
             </strong>
           </div>
           {meta.endpoint && (
@@ -1269,9 +1273,11 @@ export function AuroraSettingsPage({
   reduced,
   reducedMotion,
   project,
+  projects = [],
   meta,
   chatStatus,
   tunnel,
+  zeroFriction = null,
   tunnelDiagnosis,
   tunnelDiagnosing,
   tunnelInstalling,
@@ -1284,6 +1290,10 @@ export function AuroraSettingsPage({
   onTheme,
   onAccent,
   onReducedMotion,
+  onAddProject,
+  onZfConnect,
+  onZfNewPairingCode,
+  onZfDisconnect,
   onSaveProviderKey,
   onVerifyProviderKey,
   onRemoveProviderKey,
@@ -1311,9 +1321,11 @@ export function AuroraSettingsPage({
   reduced: boolean
   reducedMotion: boolean
   project: AuroraProject | null
+  projects?: AuroraProject[]
   meta: AuroraWorkspaceMeta
   chatStatus: ChatStatus | null
   tunnel: TunnelStatus | null
+  zeroFriction?: ZeroFrictionStatus | null
   tunnelDiagnosis: TunnelDiagnoseResult | null
   tunnelDiagnosing: boolean
   tunnelInstalling: boolean
@@ -1326,6 +1338,10 @@ export function AuroraSettingsPage({
   onTheme: (value: 'dark' | 'light') => void
   onAccent: (value: AccentColor) => void
   onReducedMotion: (value: boolean) => void
+  onAddProject?: () => Promise<number | null>
+  onZfConnect?: (projectId: number) => Promise<void>
+  onZfNewPairingCode?: () => Promise<void>
+  onZfDisconnect?: () => Promise<void>
   onSaveProviderKey: (provider: ProviderId, key: string) => Promise<boolean>
   onVerifyProviderKey: (provider: ProviderId) => Promise<void>
   onRemoveProviderKey: (provider: ProviderId) => Promise<void>
@@ -1364,7 +1380,11 @@ export function AuroraSettingsPage({
       return 'simple'
     }
   })
-  const [simpleReplaceKey, setSimpleReplaceKey] = useState(false)
+  const [zfSelectedProjectId, setZfSelectedProjectId] = useState<number | null>(
+    zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? null
+  )
+  const [zfCodeCopied, setZfCodeCopied] = useState(false)
+  const [zfUrlCopied, setZfUrlCopied] = useState(false)
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
   const [providerPanelOpen, setProviderPanelOpen] = useState(false)
   const [selectedProviderId, setSelectedProviderId] = useState<ProviderId | null>(null)
@@ -1835,13 +1855,6 @@ export function AuroraSettingsPage({
             )}
 
             {tab === 'connections' && (() => {
-              const simpleStepsDone =
-                (mcpRunning ? 1 : 0) +
-                (tunnelConnected ? 1 : 0) +
-                (meta.clientSeen ? 2 : 0)
-              const simpleProgressPct = Math.round((simpleStepsDone / 4) * 100)
-              const showSimpleKeyForm = tunnelExeOk && tunnelProfileOk && !tunnelConnected && (!credential || simpleReplaceKey)
-
               return (
               <motion.div
                 key="connections"
@@ -1891,266 +1904,155 @@ export function AuroraSettingsPage({
 
                 {connectionsMode === 'simple' ? (
                   <>
-                    <section className="aurora-settings-card aurora-guided-card">
-                      <div className="aurora-guided-head">
+                    <section className="aurora-settings-card aurora-zf-card">
+                      <div className="aurora-zf-card-head">
                         <div className="aurora-guided-head-copy">
                           <div className="aurora-guided-title-row">
-                            <strong>Connect ChatGPT in 4 quick steps</strong>
-                            <span className="aurora-guided-badge" data-ready={mcpRunning && tunnelConnected ? 'true' : 'false'}>
-                              {mcpRunning && tunnelConnected ? 'Ready to pair' : `${(mcpRunning ? 1 : 0) + (tunnelConnected ? 1 : 0)}/2 local ready`}
+                            <strong>ChatGPT Connection</strong>
+                            <span className="aurora-zf-status-pill" data-state={zeroFriction?.state ?? 'disconnected'}>
+                              <i />
+                              <span>
+                                {zeroFriction?.state === 'connected'
+                                  ? 'Connected'
+                                  : zeroFriction?.state === 'connecting'
+                                    ? 'Connecting…'
+                                    : zeroFriction?.state === 'reconnecting'
+                                      ? 'Reconnecting…'
+                                      : zeroFriction?.state === 'error'
+                                        ? 'Connection failed'
+                                        : 'Not connected'}
+                              </span>
                             </span>
                           </div>
-                          <small>Everything you need on one screen — just go top to bottom.</small>
+                          <small>
+                            Pick a project folder and click Connect. Read-only access; local edits always require your approval.
+                          </small>
                         </div>
-                        <div className="aurora-guided-head-actions">
-                          <button
-                            type="button"
-                            className="aurora-btn-secondary"
-                            onClick={() => void openExternal(CONNECT_CHATGPT_GUIDE_URL)}
+                      </div>
+
+                      <div className="aurora-zf-card-actions">
+                        <div className="aurora-zf-project-picker">
+                          <select
+                            className="aurora-zf-select"
+                            aria-label="Project folder"
+                            value={zfSelectedProjectId ?? zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? ''}
+                            onChange={(e) => setZfSelectedProjectId(Number(e.target.value) || null)}
+                            disabled={actionBusy}
                           >
-                            <BookOpen size={13} />
-                            <span>Full guide</span>
-                            <ExternalLink size={11} />
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="aurora-simple-progress" aria-hidden="true">
-                        <div className="aurora-simple-progress-bar" style={{ width: `${simpleProgressPct}%` }} />
-                      </div>
-
-                      <div className="aurora-guided-steps">
-                        {/* Step 1: Start Local MCP */}
-                        <div className="aurora-guided-step" data-done={mcpRunning ? 'true' : 'false'}>
-                          <span className="aurora-guided-num">{mcpRunning ? <Check size={12} /> : '1'}</span>
-                          <div className="aurora-guided-step-body">
-                            <strong>Start Local MCP</strong>
-                            <small>{mcpRunning ? `Running on port ${meta.port}` : 'Starts the local workspace server on port 8765.'}</small>
-                          </div>
-                          {mcpRunning ? (
+                            {projects.length === 0 && <option value="">No project added yet</option>}
+                            {projects.map((item) => (
+                              <option key={item.id} value={item.id}>
+                                {item.name}
+                              </option>
+                            ))}
+                          </select>
+                          {onAddProject && (
                             <button
                               type="button"
-                              className="aurora-btn-ghost"
-                              disabled={actionBusy || meta.serverState === 'starting'}
-                              onClick={() => onToggleMcp(effectivePort)}
+                              className="aurora-btn-secondary"
+                              disabled={actionBusy}
+                              onClick={() => void onAddProject().then((id) => { if (id !== null) setZfSelectedProjectId(id) })}
                             >
-                              Stop
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="aurora-btn-primary"
-                              disabled={actionBusy || meta.serverState === 'starting'}
-                              onClick={() => onToggleMcp(effectivePort)}
-                            >
-                              Start MCP
+                              Add folder…
                             </button>
                           )}
                         </div>
 
-                        {/* Step 2: Connect Secure Tunnel */}
-                        <div className="aurora-guided-step-col" data-done={tunnelConnected ? 'true' : 'false'}>
-                          <div className="aurora-guided-step" data-done={tunnelConnected ? 'true' : 'false'}>
-                            <span className="aurora-guided-num">{tunnelConnected ? <Check size={12} /> : '2'}</span>
-                            <div className="aurora-guided-step-body">
-                              <strong>Connect Secure Tunnel</strong>
-                              <small>
-                                {tunnelConnected
-                                  ? 'Tunnel connected and forwarding to Local MCP.'
-                                  : isInstallingTunnel
-                                    ? installProgressText
-                                    : !tunnelExeOk
-                                      ? tunnelStep.statusSummary
-                                      : !tunnelProfileOk
-                                        ? 'tunnel-client.exe is ready, but an existing valid "mcp-code" profile is still required (see Setup guide / Advanced).'
-                                        : !credential
-                                          ? 'Open OpenAI Tunnels, copy your Runtime API Key, and paste it below.'
-                                          : tunnelStarting
-                                            ? 'Connecting tunnel…'
-                                            : 'Key saved! Click Start tunnel to go online.'}
-                              </small>
-                              {isInstallingTunnel && installProgressPct !== null && (
-                                <div className="aurora-simple-progress" aria-hidden="true">
-                                  <div className="aurora-simple-progress-bar" style={{ width: `${installProgressPct}%` }} />
-                                </div>
-                              )}
-                              {installErrorText && !tunnelExeOk && (
-                                <p className="aurora-settings-error" role="alert">{installErrorText}</p>
-                              )}
-                            </div>
-                            <div className="aurora-guided-step-actions">
-                              <button
-                                type="button"
-                                className="aurora-btn-secondary"
-                                onClick={() => void openExternal(TUNNEL_RUNTIME_KEYS_URL)}
-                              >
-                                <span>OpenAI Tunnels</span>
-                                <ExternalLink size={11} />
-                              </button>
-                              {!tunnelExeOk ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="aurora-btn-primary"
-                                    disabled={actionBusy || isInstallingTunnel}
-                                    onClick={() => void installOfficialTunnelClient()}
-                                  >
-                                    {downloadBtnLabel}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="aurora-btn-secondary"
-                                    disabled={actionBusy || isInstallingTunnel}
-                                    onClick={() => void browseTunnelExecutable()}
-                                  >
-                                    Choose file
-                                  </button>
-                                </>
-                              ) : !tunnelProfileOk ? (
-                                <button
-                                  type="button"
-                                  className="aurora-btn-secondary"
-                                  onClick={() => switchConnectionsMode('advanced')}
-                                >
-                                  Open Advanced
-                                </button>
-                              ) : tunnelRunning ? (
-                                <button
-                                  type="button"
-                                  className="aurora-btn-secondary"
-                                  disabled={actionBusy}
-                                  onClick={onTunnelToggle}
-                                >
-                                  Stop
-                                </button>
-                              ) : credential ? (
-                                <>
-                                  <button
-                                    type="button"
-                                    className="aurora-btn-ghost"
-                                    onClick={() => setSimpleReplaceKey(v => !v)}
-                                  >
-                                    {simpleReplaceKey ? 'Cancel' : 'Change key'}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="aurora-btn-primary"
-                                    disabled={actionBusy || tunnelDiagnosing}
-                                    onClick={onTunnelToggle}
-                                  >
-                                    Start tunnel
-                                  </button>
-                                </>
-                              ) : null}
-                            </div>
-                          </div>
-
-                          {tunnelExeOk && !tunnelProfileOk && (
-                            <div className="aurora-simple-inline-key">
-                              <form className="aurora-key-form aurora-tunnel-key-form" onSubmit={event => void submitTunnelProfile(event)}>
-                                <input
-                                  type="text"
-                                  value={tunnelIdDraft}
-                                  onChange={event => setTunnelIdDraft(event.target.value)}
-                                  placeholder="Paste existing Tunnel ID (tunnel_…)"
-                                  aria-label="Tunnel ID"
-                                />
-                                <button
-                                  type="submit"
-                                  className="aurora-btn-primary"
-                                  disabled={actionBusy || !tunnelProfileAction.canCreate}
-                                >
-                                  {tunnelProfileAction.buttonLabel}
-                                </button>
-                              </form>
-                              <small className="aurora-settings-hint">
-                                MCP Code does not create a tunnel on your OpenAI account — copy an existing Tunnel ID from OpenAI Platform Tunnels.
-                                {!mcpRunning || !tunnel?.official_executable_verified || !credential
-                                  ? ' Requires Local MCP running, verified official tunnel-client.exe, and saved Runtime API Key.'
-                                  : ''}
-                              </small>
-                              {tunnelProfileAction.validationError && (
-                                <p className="aurora-settings-error" role="alert">{tunnelProfileAction.validationError}</p>
-                              )}
-                              {tunnelProfileState.status !== 'idle' && tunnelProfileState.message && (
-                                <p
-                                  className={tunnelProfileState.status === 'success' ? 'aurora-settings-hint' : 'aurora-settings-error'}
-                                  role={tunnelProfileState.status === 'success' ? 'status' : 'alert'}
-                                >
-                                  {tunnelProfileState.message}
-                                </p>
-                              )}
-                            </div>
-                          )}
-
-                          {showSimpleKeyForm && (
-                            <div className="aurora-simple-inline-key">
-                              <form
-                                className="aurora-key-form aurora-tunnel-key-form"
-                                onSubmit={event => {
-                                  void submitTunnelKey(event).then(() => setSimpleReplaceKey(false))
-                                }}
-                              >
-                                <input
-                                  type="password"
-                                  value={tunnelKeyDraft}
-                                  onChange={event => setTunnelKeyDraft(event.target.value)}
-                                  placeholder={credential ? 'Paste new Tunnel Runtime API Key…' : 'Paste Tunnel Runtime API Key…'}
-                                  aria-label="Tunnel Runtime API Key"
-                                />
-                                <button
-                                  type="submit"
-                                  className="aurora-btn-primary"
-                                  disabled={!tunnelKeyDraft.trim() || actionBusy || tunnelDiagnosing}
-                                >
-                                  Save key
-                                </button>
-                              </form>
-                            </div>
-                          )}
-
-                          {tunnel?.error && (
-                            <p className="aurora-settings-error">{tunnel.error}</p>
-                          )}
-                        </div>
-
-                        {/* Step 3: Add MCP Code in ChatGPT Web */}
-                        <div className="aurora-guided-step" data-done={meta.clientSeen ? 'true' : 'false'}>
-                          <span className="aurora-guided-num">{meta.clientSeen ? <Check size={12} /> : '3'}</span>
-                          <div className="aurora-guided-step-body">
-                            <strong>Add MCP Code in ChatGPT</strong>
-                            <small>Open ChatGPT Connectors, pick Tunnel, and connect with No authentication.</small>
-                          </div>
+                        {zeroFriction?.state === 'connected' || zeroFriction?.state === 'connecting' || zeroFriction?.state === 'reconnecting' ? (
                           <button
                             type="button"
                             className="aurora-btn-secondary"
-                            onClick={() => void openExternal(CHATGPT_PLUGINS_URL)}
+                            disabled={actionBusy}
+                            onClick={() => void onZfDisconnect?.()}
                           >
-                            <span>Open ChatGPT</span>
-                            <ExternalLink size={11} />
+                            Disconnect
                           </button>
-                        </div>
-
-                        {/* Step 4: Pair Mico & start coding */}
-                        <div className="aurora-guided-step" data-done={meta.clientSeen ? 'true' : 'false'}>
-                          <span className="aurora-guided-num">{meta.clientSeen ? <Check size={12} /> : '4'}</span>
-                          <div className="aurora-guided-step-body">
-                            <strong>Pair Mico & send your first task</strong>
-                            <small>Go back to Chat, click Connect ChatGPT, and enter the pairing code in Mico.</small>
-                          </div>
+                        ) : (
                           <button
                             type="button"
                             className="aurora-btn-primary"
-                            onClick={onBack}
+                            disabled={actionBusy}
+                            onClick={() => {
+                              const target = zfSelectedProjectId ?? zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? null
+                              if (target !== null) {
+                                void onZfConnect?.(target)
+                              } else if (onAddProject) {
+                                void onAddProject().then((id) => {
+                                  if (id !== null) {
+                                    setZfSelectedProjectId(id)
+                                    void onZfConnect?.(id)
+                                  }
+                                })
+                              }
+                            }}
                           >
-                            Go to Chat
+                            Connect to ChatGPT
+                          </button>
+                        )}
+                      </div>
+
+                      {zeroFriction?.pairing_code && (
+                        <div className="aurora-zf-code-inline" role="status" aria-label="One-time pairing code">
+                          <div>
+                            <span className="aurora-zf-code-label">One-time pairing code</span>
+                            <div>
+                              <strong className="aurora-zf-code-value">{zeroFriction.pairing_code}</strong>
+                            </div>
+                          </div>
+                          <div className="aurora-zf-code-inline-actions">
+                            <button
+                              type="button"
+                              className="aurora-btn-secondary"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(zeroFriction.pairing_code ?? '').then(() => {
+                                  setZfCodeCopied(true)
+                                  window.setTimeout(() => setZfCodeCopied(false), 1600)
+                                }).catch(() => {})
+                              }}
+                            >
+                              {zfCodeCopied ? 'Copied' : 'Copy code'}
+                            </button>
+                            {onZfNewPairingCode && (
+                              <button
+                                type="button"
+                                className="aurora-btn-ghost"
+                                disabled={actionBusy}
+                                onClick={() => void onZfNewPairingCode()}
+                              >
+                                New code
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {zeroFriction?.state === 'connected' && (
+                        <div className="aurora-zf-card-actions">
+                          <small className="aurora-settings-hint">
+                            Enter the pairing code on the ChatGPT authorization page to finish linking.
+                          </small>
+                          <button
+                            type="button"
+                            className="aurora-btn-ghost"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(zeroFriction.mcp_url).then(() => {
+                                setZfUrlCopied(true)
+                                window.setTimeout(() => setZfUrlCopied(false), 1600)
+                              }).catch(() => {})
+                            }}
+                          >
+                            {zfUrlCopied ? 'Link copied' : 'Copy ChatGPT link'}
                           </button>
                         </div>
-                      </div>
+                      )}
+
+                      {zeroFriction?.error && (
+                        <p className="aurora-settings-error" role="alert">{zeroFriction.error}</p>
+                      )}
                     </section>
 
                     <div className="aurora-conn-mode-footer">
-                      <span>Need raw ports, diagnostics, or built-in AI API keys?</span>
+                      <span>Need legacy tunnel, raw ports, or AI API keys?</span>
                       <button
                         type="button"
                         className="aurora-btn-ghost"
