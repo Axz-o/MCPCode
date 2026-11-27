@@ -21,7 +21,8 @@ function htmlResponse(html: string, status = 200): Response {
       "Cache-Control": "no-store",
       "X-Frame-Options": "DENY",
       "X-Content-Type-Options": "nosniff",
-      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+      "Content-Security-Policy":
+        "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://chatgpt.com https://platform.openai.com; frame-ancestors 'none'",
     },
   });
 }
@@ -153,6 +154,12 @@ export class GatewayHubDO implements DurableObject {
         (deviceId, cmd) => this.pushOverHibernatedWebSocket(deviceId, cmd),
         (deviceId) => (typeof this.ctx.getWebSockets === "function" ? this.ctx.getWebSockets(deviceId).length > 0 : false),
       );
+      if (
+        typeof this.ctx.setWebSocketAutoResponse === "function" &&
+        typeof WebSocketRequestResponsePair === "function"
+      ) {
+        this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'));
+      }
       void this.ctx.blockConcurrencyWhile(async () => {
         this.core?.ensureSchema();
       });

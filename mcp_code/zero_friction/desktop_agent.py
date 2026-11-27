@@ -89,7 +89,7 @@ class DesktopRelayAgent:
         logger: MetadataLogger | None = None,
         protocol_mode: ProtocolMode = "auto",
         use_websocket: bool = True,
-        heartbeat_interval_seconds: float = 20.0,
+        heartbeat_interval_seconds: float = 45.0,
         max_backoff_seconds: float = 30.0,
         on_state_change: Callable[[ConnectionState], None] | None = None,
     ) -> None:
@@ -266,6 +266,13 @@ class DesktopRelayAgent:
             self._set_state("connected")
             return False
         if resp.status_code in {401, 409}:
+            err_code = ""
+            try:
+                err_code = str(resp.json().get("error") or "")
+            except Exception:
+                pass
+            if err_code == "device_revoked":
+                raise RuntimeError("relay_device_revoked")
             raise RuntimeError(f"relay_poll_{resp.status_code}")
         resp.raise_for_status()
         self._set_state("connected")
@@ -455,6 +462,25 @@ class DesktopRelayAgent:
             except asyncio.CancelledError:
                 break
             except Exception as exc:
+                if "relay_device_revoked" in str(exc):
+                    self.relay_ticket = None
+                    self.secret_store.delete("zf_relay_ticket")
+                    self._set_state("disconnected")
+                    break
+                if isinstance(exc, WebSocketHandshakeError) and exc.status_code == 401 and self.relay_ticket:
+                    # Distinguish expired ticket from explicit device revocation before re-registering.
+                    try:
+                        chk = await self._http().post(
+                            f"{self.gateway_url}/relay/poll",
+                            json={"device_id": self.device_id, "relay_ticket": self.relay_ticket},
+                        )
+                        if chk.status_code == 401 and chk.json().get("error") == "device_revoked":
+                            self.relay_ticket = None
+                            self.secret_store.delete("zf_relay_ticket")
+                            self._set_state("disconnected")
+                            break
+                    except Exception:
+                        pass
                 self._set_state("reconnecting")
                 self.reconnect_attempts += 1
                 self.logger.log(

@@ -568,7 +568,7 @@ export class GatewayHubCore {
   async disconnectDevice(deviceId: string, ticket: string, correlationId: string): Promise<void> {
     const dev = await this.authenticateDevice(deviceId, ticket);
     const now = this.nowMs();
-    this.sql.exec(`UPDATE devices SET revoked_at_ms = ? WHERE device_id = ?`, now, deviceId);
+    this.sql.exec(`UPDATE devices SET revoked_at_ms = ?, owner_user_id = NULL WHERE device_id = ?`, now, deviceId);
     this.sql.exec(`UPDATE oauth_tokens SET revoked_at_ms = ? WHERE device_id = ? AND revoked_at_ms IS NULL`, now, deviceId);
     const pending = this.sql
       .exec(`SELECT cmd_id FROM relay_commands WHERE device_id = ?`, deviceId)

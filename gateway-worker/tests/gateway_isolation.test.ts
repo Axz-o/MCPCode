@@ -614,4 +614,25 @@ test("P2-M4 & P2-M5: WS heartbeat keeps device online, CSRF tx_id required, boun
   }
   const retained = hub.listAuditRecords(200);
   assert.equal(retained.length, 100);
+
+  // Revocation severs owner_user_id: re-registering device does not restore old OAuth access
+  await hub.disconnectDevice("dev_hb", dev.reg.relay_ticket, "corr_hb_disc");
+  const chHb2 = hub.createChallenge("dev_hb");
+  const sigHb2 = await dev.id.sign(`mcp-zf-register:dev_hb:${chHb2.nonce}`);
+  await hub.registerDevice(
+    { device_id: "dev_hb", public_key_b64: dev.id.publicKeyB64, nonce: chHb2.nonce, signature_b64: sigHb2, label: "HB Laptop" },
+    "corr_hb_rereg",
+  );
+  await assert.rejects(
+    () => hub.verifyAccessToken(dev.tokens.access_token, "corr_hb_old_tok"),
+    (err: unknown) => err instanceof HttpError && err.status === 401 && err.code === "token_revoked",
+  );
+  await assert.rejects(
+    () =>
+      hub.exchangeToken(
+        { grant_type: "refresh_token", refresh_token: dev.tokens.refresh_token, client_id: dev.dcr.client_id },
+        "corr_hb_old_ref",
+      ),
+    (err: unknown) => err instanceof HttpError && err.status === 400 && err.code === "invalid_grant",
+  );
 });
