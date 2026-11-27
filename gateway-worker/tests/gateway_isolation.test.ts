@@ -636,3 +636,92 @@ test("P2-M4 & P2-M5: WS heartbeat keeps device online, CSRF tx_id required, boun
     (err: unknown) => err instanceof HttpError && err.status === 400 && err.code === "invalid_grant",
   );
 });
+
+test("P2-M8: staged writes are opt-in (default read-only) and block unsafe paths", async () => {
+  const sql = makeSqliteAdapter();
+  const config = parseGatewayConfig({
+    ENVIRONMENT: "test",
+    HMAC_SECRET: "unit-test-hmac-secret-32-bytes-minimum",
+  });
+  const hub = new GatewayHubCore(sql, config, () => 1_700_000_000_000);
+
+  // Device registered with allow_staged_writes: true
+  const id = await generateEd25519Identity();
+  const ch = hub.createChallenge("dev_sw");
+  const sig = await id.sign(`mcp-zf-register:dev_sw:${ch.nonce}`);
+  const reg = await hub.registerDevice(
+    {
+      device_id: "dev_sw",
+      public_key_b64: id.publicKeyB64,
+      nonce: ch.nonce,
+      signature_b64: sig,
+      label: "Staged Write Laptop",
+      allow_staged_writes: true,
+    },
+    "corr_sw_reg",
+  );
+  const pairing = await hub.createPairingCode("dev_sw", reg.relay_ticket, 300, "corr_sw_pair");
+  const redirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
+  const dcr = hub.registerClient([redirectUri], "ChatGPT");
+  const verifier = "pkce_verifier_sample_0123456789abcdefghijklmnopqrstuvwxyz";
+  const challenge = await sha256B64Url(verifier);
+  const auth = await hub.authorizeWithPairingCode(
+    {
+      client_id: dcr.client_id,
+      redirect_uri: redirectUri,
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      pairing_code: pairing.code,
+    },
+    "corr_sw_auth",
+  );
+  const tokens = await hub.exchangeToken(
+    {
+      grant_type: "authorization_code",
+      code: auth.code,
+      client_id: dcr.client_id,
+      redirect_uri: redirectUri,
+      code_verifier: verifier,
+    },
+    "corr_sw_tok",
+  );
+  const grant = await hub.verifyAccessToken(tokens.access_token, "corr_sw_verify");
+  assert.equal(grant.allow_staged_writes, true);
+
+  // tools/list includes write_file when allow_staged_writes is true
+  const toolsRes = await hub.handleMcpRpc(grant, { jsonrpc: "2.0", id: 1, method: "tools/list" }, "203.0.113.70", "corr_sw_list");
+  const toolNames = ((toolsRes?.result as Record<string, unknown>).tools as Array<{ name: string }>).map((t) => t.name);
+  assert.ok(toolNames.includes("write_file"));
+
+  // Unsafe path write_file (.env) is still blocked
+  const envWrite = await hub.handleMcpRpc(
+    grant,
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "write_file", arguments: { path: ".env", content: "X=1" } } },
+    "203.0.113.70",
+    "corr_sw_env",
+  );
+  assert.equal((envWrite?.result as Record<string, unknown>).isError, true);
+
+  // Safe path write_file is dispatched to desktop agent for local staging
+  const rpcPromise = hub.handleMcpRpc(
+    grant,
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "write_file", arguments: { path: "notes.txt", content: "hello" } } },
+    "203.0.113.70",
+    "corr_sw_ok",
+    2000,
+  );
+  await new Promise((r) => setTimeout(r, 10));
+  const polled = await hub.pollPendingCommand("dev_sw", reg.relay_ticket);
+  assert.ok(polled);
+  assert.equal(polled.tool_name, "write_file");
+  await hub.submitCommandResult(
+    "dev_sw",
+    reg.relay_ticket,
+    polled.cmd_id,
+    { ok: true, result: { id: 42, status: "pending" } },
+    "corr_sw_resp",
+  );
+  const res = await rpcPromise;
+  assert.equal((res?.result as Record<string, unknown>).isError, false);
+  assert.equal(((res?.result as Record<string, unknown>).structuredContent as Record<string, unknown>).status, "pending");
+});

@@ -442,7 +442,7 @@ class DesktopBridge:
             "pairing_expires_in": expires_in,
             "mcp_url": f"{resolve_gateway_url(DEFAULT_GATEWAY_URL)}/mcp",
             "error": error,
-            "read_only": True,
+            "read_only": not bool(getattr(agent, "allow_staged_writes", False)) if agent is not None else True,
         }
 
     def _ensure_zf_loop(self) -> asyncio.AbstractEventLoop:
@@ -463,8 +463,10 @@ class DesktopBridge:
         self._zf_thread = thread
         return loop
 
-    def zf_connect(self, project_id: int) -> dict[str, Any]:
+    def zf_connect(self, project_id: int, allow_staged_writes: bool = False) -> dict[str, Any]:
         self.service.store.project(project_id)
+        if allow_staged_writes:
+            self.service.store.permissions(project_id, can_edit=1)
         mcp_stat = self.status()
         if mcp_stat["state"] != "running":
             mcp_stat = self.start_mcp(self.port or 8765)
@@ -482,6 +484,7 @@ class DesktopBridge:
             device_label="MCP Code Desktop",
             protocol_mode="workers",
             use_websocket=True,
+            allow_staged_writes=bool(allow_staged_writes),
         )
 
         async def _boot() -> dict[str, Any]:

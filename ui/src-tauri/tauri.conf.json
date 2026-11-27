@@ -29,6 +29,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": "all",
     "icon": [
       "icons/32x32.png",
@@ -39,6 +40,14 @@
     ],
     "android": {
       "debugApplicationIdSuffix": ".debug"
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MUUzOTM1NTU1QjNDQzYKUldUR1BGdFZOVGtlMWxVT0RveVB4ZWFndzhSKzZzczNjK29uSDlHZVNQa0ZINHIwbzVxM3pROUEK",
+      "endpoints": [
+        "https://github.com/Axz-o/MCPCode/releases/latest/download/latest.json"
+      ]
     }
   }
 }

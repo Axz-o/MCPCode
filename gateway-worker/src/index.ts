@@ -419,6 +419,7 @@ export class GatewayHubDO implements DurableObject {
             nonce: String(body.nonce ?? ""),
             signature_b64: String(body.signature_b64 ?? ""),
             label: typeof body.label === "string" ? body.label : undefined,
+            allow_staged_writes: body.allow_staged_writes === true,
           },
           correlationId,
         );

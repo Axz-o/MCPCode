@@ -8,7 +8,7 @@ import {
   sha256Hex,
   verifyEd25519Signature,
 } from "./crypto.ts";
-import { isAllowedRedirectUri, isReadOnlyToolAllowed, sanitizeToolArguments } from "./security.ts";
+import { isAllowedRedirectUri, isReadOnlyToolAllowed, isStagedWriteToolAllowed, sanitizeToolArguments } from "./security.ts";
 import type { AuditDecision, AuditEntryInput, AuditRecord, GatewayConfig, SqlStorageLike } from "./types.ts";
 
 export class HttpError extends Error {
@@ -66,6 +66,7 @@ export class GatewayHubCore {
         public_key_b64 TEXT NOT NULL,
         label TEXT NOT NULL,
         owner_user_id TEXT,
+        allow_staged_writes INTEGER NOT NULL DEFAULT 0,
         session_gen INTEGER NOT NULL DEFAULT 1,
         ticket_sha256 TEXT NOT NULL,
         ticket_expires_at_ms INTEGER NOT NULL DEFAULT 0,
@@ -157,6 +158,11 @@ export class GatewayHubCore {
         created_at_ms INTEGER NOT NULL
       );
     `);
+    try {
+      this.sql.exec(`ALTER TABLE devices ADD COLUMN allow_staged_writes INTEGER NOT NULL DEFAULT 0`);
+    } catch {
+      // Column already exists on fresh or migrated schemas.
+    }
     this.schemaReady = true;
   }
 
@@ -341,6 +347,7 @@ export class GatewayHubCore {
       nonce: string;
       signature_b64: string;
       label?: string;
+      allow_staged_writes?: boolean;
     },
     correlationId: string,
   ): Promise<{ device_id: string; relay_ticket: string; session_gen: number; expires_in: number }> {
@@ -392,12 +399,14 @@ export class GatewayHubCore {
     const ticketExpiresAt = now + this.config.relayTicketTtlSeconds * 1000;
     const nextGen = existing.length > 0 ? Number(existing[0].session_gen) + 1 : 1;
     const label = (input.label ?? "Desktop Device").slice(0, 48);
+    const allowStagedWrites = input.allow_staged_writes === true ? 1 : 0;
 
     this.sql.exec(
-      `INSERT INTO devices (device_id, public_key_b64, label, owner_user_id, session_gen, ticket_sha256, ticket_expires_at_ms, last_seen_ms, revoked_at_ms)
-       VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL)
+      `INSERT INTO devices (device_id, public_key_b64, label, owner_user_id, allow_staged_writes, session_gen, ticket_sha256, ticket_expires_at_ms, last_seen_ms, revoked_at_ms)
+       VALUES (?, ?, ?, NULL, ?, ?, ?, ?, ?, NULL)
        ON CONFLICT(device_id) DO UPDATE SET
          label = excluded.label,
+         allow_staged_writes = excluded.allow_staged_writes,
          session_gen = excluded.session_gen,
          ticket_sha256 = excluded.ticket_sha256,
          ticket_expires_at_ms = excluded.ticket_expires_at_ms,
@@ -406,6 +415,7 @@ export class GatewayHubCore {
       input.device_id,
       input.public_key_b64,
       label,
+      allowStagedWrites,
       nextGen,
       ticketSha,
       ticketExpiresAt,
@@ -1120,7 +1130,7 @@ export class GatewayHubCore {
   async verifyAccessToken(
     bearerToken: string,
     correlationId: string,
-  ): Promise<{ user_id: string; device_id: string; client_id: string }> {
+  ): Promise<{ user_id: string; device_id: string; client_id: string; allow_staged_writes: boolean }> {
     this.ensureSchema();
     const tokenSha = await sha256Hex(bearerToken);
     const rows = this.sql
@@ -1144,7 +1154,7 @@ export class GatewayHubCore {
     const userId = String(row.user_id);
     const deviceId = String(row.device_id);
     const devRows = this.sql
-      .exec(`SELECT owner_user_id, revoked_at_ms FROM devices WHERE device_id = ?`, deviceId)
+      .exec(`SELECT owner_user_id, allow_staged_writes, revoked_at_ms FROM devices WHERE device_id = ?`, deviceId)
       .toArray();
     if (devRows.length === 0 || (devRows[0].revoked_at_ms !== null && devRows[0].revoked_at_ms !== undefined)) {
       throw new HttpError(401, "device_revoked", "Bound device revoked");
@@ -1161,13 +1171,18 @@ export class GatewayHubCore {
       });
       throw new HttpError(403, "tenant_mismatch", "User not bound to target device");
     }
-    return { user_id: userId, device_id: deviceId, client_id: String(row.client_id) };
+    return {
+      user_id: userId,
+      device_id: deviceId,
+      client_id: String(row.client_id),
+      allow_staged_writes: Number(devRows[0].allow_staged_writes ?? 0) === 1,
+    };
   }
 
   // --- MCP Streamable HTTP JSON-RPC ---
 
   async handleMcpRpc(
-    grant: { user_id: string; device_id: string },
+    grant: { user_id: string; device_id: string; allow_staged_writes?: boolean },
     rpc: Record<string, unknown>,
     clientIp: string,
     correlationId: string,
@@ -1259,6 +1274,30 @@ export class GatewayHubCore {
               },
               annotations: readAnnotations,
             },
+            ...(grant.allow_staged_writes
+              ? [
+                  {
+                    name: "write_file",
+                    description:
+                      "Propose creating or replacing a UTF-8 file in the bound local project. Stages a pending diff that requires explicit local desktop approval before touching disk.",
+                    inputSchema: {
+                      type: "object",
+                      properties: {
+                        path: { type: "string" },
+                        content: { type: "string" },
+                      },
+                      required: ["path", "content"],
+                      additionalProperties: false,
+                    },
+                    annotations: {
+                      readOnlyHint: false,
+                      destructiveHint: false,
+                      idempotentHint: false,
+                      openWorldHint: false,
+                    },
+                  },
+                ]
+              : []),
           ],
         },
       };
@@ -1273,7 +1312,9 @@ export class GatewayHubCore {
       }
       const args = rawArgs as Record<string, unknown>;
 
-      if (!isReadOnlyToolAllowed(toolName)) {
+      const isReadOnly = isReadOnlyToolAllowed(toolName);
+      const isStagedWrite = isStagedWriteToolAllowed(toolName);
+      if (!isReadOnly && !isStagedWrite) {
         this.recordAudit({
           correlationId,
           action: "mcp_tool_call",
@@ -1287,6 +1328,23 @@ export class GatewayHubCore {
         return this.mcpToolError(
           rpcId,
           "Tool blocked: Gateway is read-only; any future write operation requires explicit local desktop approval.",
+        );
+      }
+
+      if (isStagedWrite && !grant.allow_staged_writes) {
+        this.recordAudit({
+          correlationId,
+          action: "mcp_tool_call",
+          toolName,
+          userId: grant.user_id,
+          deviceId: grant.device_id,
+          decision: "deny",
+          httpStatus: 403,
+          reasonCode: "read_only_mode_write_blocked",
+        });
+        return this.mcpToolError(
+          rpcId,
+          "Tool blocked: Gateway is in default read-only mode; any write operation requires explicit local desktop approval.",
         );
       }
 

@@ -87,9 +87,14 @@ export function isReadOnlyToolAllowed(toolName: string): boolean {
   return toolName === "device_status" || toolName === "list_files" || toolName === "read_file";
 }
 
+export function isStagedWriteToolAllowed(toolName: string): boolean {
+  return toolName === "write_file";
+}
+
 export function sanitizeToolArguments(
   toolName: string,
   args: Record<string, unknown>,
+  maxWriteBytes = 49_152,
 ): { ok: true; cleanArgs: Record<string, unknown> } | { ok: false; reason: string } {
   const keys = Object.keys(args);
   if (toolName === "device_status") {
@@ -122,6 +127,25 @@ export function sanitizeToolArguments(
     const startLine = Number.isInteger(args.start_line) ? Math.max(1, Number(args.start_line)) : 1;
     const maxLines = Number.isInteger(args.max_lines) ? Math.min(200, Math.max(1, Number(args.max_lines))) : 120;
     return { ok: true, cleanArgs: { path: pathCheck.normalized, start_line: startLine, max_lines: maxLines } };
+  }
+
+  if (toolName === "write_file") {
+    const allowed = new Set(["path", "content"]);
+    if (keys.some((k) => !allowed.has(k))) {
+      return { ok: false, reason: "unexpected_tool_arguments" };
+    }
+    if (typeof args.path !== "string" || args.path.trim() === "") {
+      return { ok: false, reason: "missing_path" };
+    }
+    const pathCheck = validateReadOnlyPath(args.path);
+    if (!pathCheck.ok) return pathCheck;
+    if (typeof args.content !== "string") {
+      return { ok: false, reason: "invalid_content_type" };
+    }
+    if (new TextEncoder().encode(args.content).byteLength > maxWriteBytes) {
+      return { ok: false, reason: "write_content_too_large" };
+    }
+    return { ok: true, cleanArgs: { path: pathCheck.normalized, content: args.content } };
   }
 
   return { ok: false, reason: "unknown_tool" };

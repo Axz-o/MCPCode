@@ -1,8 +1,10 @@
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
+use tauri_plugin_updater::UpdaterExt;
 mod tunnel;
 use tunnel::{TunnelConfig, TunnelDiagnoseResult, TunnelManager, TunnelState, TunnelStatus};
 
@@ -301,12 +303,121 @@ fn open_external_url(url: String) -> Result<(), String> {
     }
 }
 
+struct PreparedUpdate {
+    update: tauri_plugin_updater::Update,
+    bytes: Vec<u8>,
+}
+
+#[derive(Default)]
+struct UpdaterState {
+    in_flight: Arc<AtomicBool>,
+    prepared: Arc<Mutex<Option<PreparedUpdate>>>,
+}
+
+fn stop_active_services(app: &tauri::AppHandle) {
+    if let Some(state) = app.try_state::<TunnelState>() {
+        if let Ok(mut manager) = state.0.lock() {
+            let _ = manager.stop();
+        }
+    }
+    if let Some(state) = app.try_state::<BridgeState>() {
+        if let Ok(mut guard) = state.0.lock() {
+            if let Some(mut process) = guard.take() {
+                let _ = process.call("close", json!({}));
+                let _ = process.child.kill();
+                let _ = process.child.wait();
+            }
+        }
+    }
+}
+
+#[tauri::command]
+async fn smart_updater_prepare(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, UpdaterState>,
+) -> Result<Value, String> {
+    if let Ok(guard) = state.prepared.lock() {
+        if let Some(existing) = guard.as_ref() {
+            return Ok(json!({
+                "available": true,
+                "ready": true,
+                "version": existing.update.version,
+                "current_version": existing.update.current_version,
+            }));
+        }
+    }
+    if state
+        .in_flight
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Ok(json!({ "available": false, "ready": false, "in_flight": true }));
+    }
+
+    let in_flight = state.in_flight.clone();
+    let prepared_lock = state.prepared.clone();
+
+    let result = async {
+        let mut builder = app.updater_builder();
+        if let Ok(override_url) = std::env::var("MCP_CODE_UPDATER_ENDPOINT") {
+            let trimmed = override_url.trim();
+            if !trimmed.is_empty() {
+                let url = tauri::Url::parse(trimmed).map_err(|e| e.to_string())?;
+                builder = builder.endpoints(vec![url]).map_err(|e| e.to_string())?;
+            }
+        }
+        let updater = builder.build().map_err(|e| e.to_string())?;
+        let Some(update) = updater.check().await.map_err(|e| e.to_string())? else {
+            return Ok(json!({ "available": false, "ready": false }));
+        };
+        let version = update.version.clone();
+        let current_version = update.current_version.clone();
+        let bytes = update
+            .download(|_, _| {}, || {})
+            .await
+            .map_err(|e| e.to_string())?;
+        if let Ok(mut guard) = prepared_lock.lock() {
+            *guard = Some(PreparedUpdate { update, bytes });
+        }
+        Ok(json!({
+            "available": true,
+            "ready": true,
+            "version": version,
+            "current_version": current_version,
+        }))
+    }
+    .await;
+
+    in_flight.store(false, Ordering::SeqCst);
+    result
+}
+
+#[tauri::command]
+async fn smart_updater_install(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, UpdaterState>,
+) -> Result<(), String> {
+    let prepared = {
+        let mut guard = state.prepared.lock().map_err(|_| "Updater state lock failed".to_string())?;
+        guard.take()
+    };
+    let Some(item) = prepared else {
+        return Err("No verified update is ready to install".into());
+    };
+    stop_active_services(&app);
+    item.update.install(item.bytes).map_err(|e| e.to_string())?;
+    app.restart();
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(BridgeState::default())
+        .manage(UpdaterState::default())
         .invoke_handler(tauri::generate_handler![
             backend_call,
             tunnel_status,
@@ -318,7 +429,9 @@ pub fn run() {
             tunnel_diagnose,
             tunnel_set_key,
             tunnel_clear_key,
-            open_external_url
+            open_external_url,
+            smart_updater_prepare,
+            smart_updater_install
         ])
         .setup(|app| {
             let manager = TunnelManager::load(app.handle()).map_err(std::io::Error::other)?;

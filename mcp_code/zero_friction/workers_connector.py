@@ -44,12 +44,14 @@ class LocalGatewayConnector:
         data_dir: Path,
         gateway_url: str | None = None,
         device_label: str = "MCP Code Desktop",
+        allow_staged_writes: bool = False,
     ) -> None:
         self.project_path = Path(project_path).resolve()
         self.data_dir = Path(data_dir).resolve()
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.gateway_url = resolve_gateway_url(gateway_url or DEFAULT_GATEWAY_URL)
         self.device_label = device_label
+        self.allow_staged_writes = bool(allow_staged_writes)
 
         self._local_srv: uvicorn.Server | None = None
         self._local_thread: threading.Thread | None = None
@@ -63,6 +65,8 @@ class LocalGatewayConnector:
             project_id = int(existing[0]["id"])
         else:
             project_id = int(service.add_project(str(self.project_path), name=self.project_path.name)["id"])
+        if self.allow_staged_writes:
+            service.store.permissions(project_id, can_edit=1)
 
         local_port = _free_port()
         local_token = f"Bearer {secrets.token_urlsafe(24)}"
@@ -86,6 +90,7 @@ class LocalGatewayConnector:
             device_label=self.device_label,
             protocol_mode="workers",
             use_websocket=True,
+            allow_staged_writes=self.allow_staged_writes,
         )
         await self.agent.start()
         pairing = await self.agent.request_pairing_code(ttl_seconds=ttl_seconds)

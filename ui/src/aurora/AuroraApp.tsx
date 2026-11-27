@@ -8,14 +8,14 @@ import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/r
 import {
   ArrowLeft, ArrowRight, CircleHelp, FolderKanban, MessageCircle,
   Minus, PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen,
-  RefreshCw, Settings2, Square, UserRound, X
+  Settings2, Square, UserRound, X
 } from 'lucide-react'
 import { addedProjectId, call, type AppUpdateInfo, type Snapshot, type TunnelConfig, type TunnelDiagnoseResult, type TunnelProfileActionState, type TunnelStatus, type ZeroFrictionStatus } from '../api'
 import { loadAppearance, saveAppearance, type ProjectColor, type ProjectIconName } from '../appearance'
 import { getProjectAppearance, loadProjectAppearances, saveProjectAppearances } from '../projectAppearance'
 import {
   AccountPage, AuroraSettingsPage, HelpPopover, ModelEffortSelector,
-  ProjectPopover, WorkspaceInspector, WorkspaceSidebar
+  ProjectPopover, UpdatePopover, WorkspaceInspector, WorkspaceSidebar
 } from './AuroraPanels'
 import { ConversationView } from './ConversationView'
 import { AuroraTooltipLayer } from './AuroraTooltip'
@@ -115,22 +115,67 @@ export default function AuroraApp() {
   const [welcomeName, setWelcomeName] = useState<string | null>(null)
   const [updateInfo, setUpdateInfo] = useState<AppUpdateInfo | null>(null)
   const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [preparedUpdate, setPreparedUpdate] = useState<{ version: string; current_version: string } | null>(null)
+  const [updatePopoverOpen, setUpdatePopoverOpen] = useState(false)
+  const [autoDownloadUpdates, setAutoDownloadUpdates] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mcp_code_auto_download_updates') !== 'false'
+    } catch {
+      return true
+    }
+  })
 
-  const checkUpdates = useCallback(async () => {
+  const toggleAutoDownloadUpdates = useCallback((next: boolean) => {
+    setAutoDownloadUpdates(next)
+    try {
+      localStorage.setItem('mcp_code_auto_download_updates', next ? 'true' : 'false')
+    } catch {
+      // Ignore storage errors
+    }
+  }, [])
+
+  const checkUpdates = useCallback(async (allowDownload = true) => {
     setCheckingUpdate(true)
     try {
+      if (allowDownload) {
+        const res = await invoke<{ available?: boolean; ready?: boolean; version?: string; current_version?: string }>(
+          'smart_updater_prepare',
+        ).catch(() => null)
+        if (res?.ready && res.version) {
+          setPreparedUpdate({
+            version: res.version,
+            current_version: res.current_version ?? '0.3.0-rc.1',
+          })
+          setUpdateInfo({
+            checked: true,
+            update_available: true,
+            latest_version: res.version,
+            current_version: res.current_version ?? '0.3.0-rc.1',
+            release_url: '',
+            download_url: '',
+          } as AppUpdateInfo)
+          return
+        }
+      }
       const result = await call<AppUpdateInfo>('check_app_update')
       setUpdateInfo(result)
     } catch {
-      // Ignore update check failures when offline
+      // Ignore update check failures when offline; retry handled below
     } finally {
       setCheckingUpdate(false)
     }
   }, [])
 
   useEffect(() => {
-    void checkUpdates()
-  }, [checkUpdates])
+    if (!autoDownloadUpdates) return
+    void checkUpdates(true)
+    const retryTimer = window.setTimeout(() => {
+      if (!preparedUpdate) {
+        void checkUpdates(true)
+      }
+    }, 60_000)
+    return () => window.clearTimeout(retryTimer)
+  }, [autoDownloadUpdates, checkUpdates, preparedUpdate])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
   const [appVersion, setAppVersion] = useState('0.3.0-rc.1')
   const [showWhatsNew, setShowWhatsNew] = useState(false)
@@ -151,26 +196,14 @@ export default function AuroraApp() {
   }, [appVersion, showOnboarding])
 
   async function installAppUpdate() {
-    if (!updateInfo || installingUpdate) return
-    const target = updateInfo.download_url || updateInfo.release_url
-    const allowedReleasePrefixes = [
-      'https://github.com/Axz-o/MCPCode/releases/download/',
-    ]
-    if (
-      updateInfo.download_url &&
-      allowedReleasePrefixes.some(prefix => updateInfo.download_url?.startsWith(prefix))
-    ) {
-      setInstallingUpdate(true)
-      try {
-        await call('launch_app_update', { download_url: updateInfo.download_url })
-        return
-      } catch (cause) {
-        setActionNotice(String(cause))
-      } finally {
-        setInstallingUpdate(false)
-      }
+    if (!preparedUpdate || installingUpdate) return
+    setInstallingUpdate(true)
+    try {
+      await invoke('smart_updater_install')
+    } catch (cause) {
+      setActionNotice(String(cause))
+      setInstallingUpdate(false)
     }
-    void openUrl(target).catch(() => window.open(target, '_blank', 'noopener,noreferrer'))
   }
   const [drafts, setDrafts] = useState<Record<number, string>>({})
   const [undoStates, setUndoStates] = useState<Record<number, UndoActionState>>({})
@@ -470,11 +503,14 @@ export default function AuroraApp() {
     }
   }
 
-  async function connectZeroFriction(targetProjectId: number): Promise<void> {
+  async function connectZeroFriction(targetProjectId: number, allowStagedWrites = false): Promise<void> {
     setActionBusy(true)
     setActionNotice('Connecting to ChatGPT…')
     try {
-      const next = await call<ZeroFrictionStatus>('zf_connect', { project_id: targetProjectId })
+      const next = await call<ZeroFrictionStatus>('zf_connect', {
+        project_id: targetProjectId,
+        allow_staged_writes: allowStagedWrites,
+      })
       setZeroFriction(next)
       setActionNotice('Connected — enter the pairing code in ChatGPT.')
       void refresh()
@@ -1123,24 +1159,6 @@ export default function AuroraApp() {
         />
 
         <div className="aurora-chrome-right">
-          {updateInfo?.update_available && (
-            <div className="aurora-update-pill" data-major={updateInfo.major_update ? 'true' : 'false'}>
-              <span className="aurora-update-pill-text">
-                {updateInfo.major_update
-                  ? `Major update · ${updateInfo.latest_version}`
-                  : `Update ready · ${updateInfo.latest_version}`}
-              </span>
-              <button
-                type="button"
-                className="aurora-update-pill-btn"
-                disabled={installingUpdate}
-                onClick={() => void installAppUpdate()}
-              >
-                <RefreshCw size={12} className={installingUpdate ? 'aurora-spin' : undefined} />
-                <span>{installingUpdate ? 'Updating…' : 'Restart & update'}</span>
-              </button>
-            </div>
-          )}
           <button
             type="button"
             className="aurora-topbar-btn"
@@ -1212,13 +1230,20 @@ export default function AuroraApp() {
                       />
                     )}
                     <Icon size={19} strokeWidth={1.75} />
-                    {id === 'help' && updateInfo?.update_available && (
-                      <span className="aurora-rail-dot" aria-label="Update available" />
-                    )}
                   </button>
                 )
               })}
             </div>
+            {preparedUpdate && (
+              <button
+                type="button"
+                className="aurora-smart-update-btn"
+                aria-expanded={updatePopoverOpen}
+                onClick={() => setUpdatePopoverOpen(value => !value)}
+              >
+                Update
+              </button>
+            )}
             <div className="aurora-rail-account-slot">
               <button
                 type="button"
@@ -1472,7 +1497,9 @@ export default function AuroraApp() {
             reduced={reduced}
             updateInfo={updateInfo}
             checkingUpdate={checkingUpdate}
-            onCheckUpdate={() => void checkUpdates()}
+            autoDownloadUpdates={autoDownloadUpdates}
+            onToggleAutoDownloadUpdates={toggleAutoDownloadUpdates}
+            onCheckUpdate={() => void checkUpdates(autoDownloadUpdates)}
             onOpenWhatsNew={() => {
               setHelpOpen(false)
               setWhatsNewPrevVersion(null)
@@ -1480,6 +1507,18 @@ export default function AuroraApp() {
             }}
             onReplayIntro={handleReplayIntro}
             onClose={() => setHelpOpen(false)}
+          />
+        )}
+        {updatePopoverOpen && preparedUpdate && (
+          <UpdatePopover
+            key="smart-update-popover"
+            version={preparedUpdate.version}
+            installing={installingUpdate}
+            sidebarExpanded={sidebarOpen && rail !== 'settings'}
+            reduced={reduced}
+            onLater={() => setUpdatePopoverOpen(false)}
+            onRestartAndUpdate={() => void installAppUpdate()}
+            onClose={() => setUpdatePopoverOpen(false)}
           />
         )}
         {showWhatsNew && (

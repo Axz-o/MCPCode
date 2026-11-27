@@ -678,11 +678,76 @@ export function ModelEffortSelector({
   )
 }
 
+export function UpdatePopover({
+  version,
+  installing,
+  sidebarExpanded,
+  reduced,
+  onLater,
+  onRestartAndUpdate,
+  onClose,
+}: {
+  version: string
+  installing: boolean
+  sidebarExpanded: boolean
+  reduced: boolean
+  onLater: () => void
+  onRestartAndUpdate: () => void
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose()
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [onClose])
+
+  return (
+    <>
+      <button type="button" className="aurora-popover-scrim" aria-label="Close software update" onClick={onClose} />
+      <motion.section
+        className="aurora-smart-update-popover"
+        data-sidebar-expanded={sidebarExpanded ? 'true' : 'false'}
+        role="dialog"
+        aria-label="Software update"
+        initial={reduced ? false : { opacity: 0, y: 8, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={reduced ? undefined : { opacity: 0, y: 6, scale: 0.985 }}
+        transition={{ duration: reduced ? 0 : 0.16, ease: [0.22, 1, 0.36, 1] }}
+      >
+        <div className="aurora-smart-update-head">
+          <div>
+            <strong>Software update</strong>
+            <span className="aurora-smart-update-ver">Version {version}</span>
+          </div>
+          <button type="button" className="aurora-smart-update-close" aria-label="Close" onClick={onClose}>
+            <X size={14} />
+          </button>
+        </div>
+        <p className="aurora-smart-update-body">
+          Ready to install. Your projects, settings, and authorization will be preserved.
+        </p>
+        <div className="aurora-smart-update-actions">
+          <button type="button" className="aurora-btn-ghost" disabled={installing} onClick={onLater}>
+            Later
+          </button>
+          <button type="button" className="aurora-btn-primary" disabled={installing} onClick={onRestartAndUpdate}>
+            {installing ? 'Installing…' : 'Restart & Update'}
+          </button>
+        </div>
+      </motion.section>
+    </>
+  )
+}
+
 export function HelpPopover({
   version,
   reduced,
   updateInfo,
   checkingUpdate,
+  autoDownloadUpdates = true,
+  onToggleAutoDownloadUpdates,
   onCheckUpdate,
   onOpenWhatsNew,
   onReplayIntro,
@@ -692,6 +757,8 @@ export function HelpPopover({
   reduced: boolean
   updateInfo: AppUpdateInfo | null
   checkingUpdate: boolean
+  autoDownloadUpdates?: boolean
+  onToggleAutoDownloadUpdates?: (next: boolean) => void
   onCheckUpdate: () => void
   onOpenWhatsNew: () => void
   onReplayIntro: () => void
@@ -729,42 +796,37 @@ export function HelpPopover({
           <span>v{version}</span>
         </div>
 
-        {updateInfo?.update_available ? (
-          <div className="aurora-update-card">
-            <div className="aurora-update-card-head">
-              <span className="aurora-update-dot" />
-              <strong>Update available: {updateInfo.latest_version}</strong>
-            </div>
-            <button
-              type="button"
-              className="aurora-update-download-btn"
-              onClick={() => void openExternal(updateInfo.download_url || updateInfo.release_url)}
-            >
-              <span>Download update</span>
-              <ExternalLink size={12} />
-            </button>
-          </div>
-        ) : (
-          <div className="aurora-rail-sheet-foot">
-            <button
-              type="button"
-              className="aurora-popover-action"
-              disabled={checkingUpdate}
-              onClick={onCheckUpdate}
-            >
-              <RefreshCw size={14} className={checkingUpdate ? 'aurora-spin' : undefined} />
-              <span>
-                {checkingUpdate
-                  ? 'Checking for updates…'
+        <div className="aurora-rail-sheet-foot">
+          <button
+            type="button"
+            className="aurora-popover-action"
+            disabled={checkingUpdate}
+            onClick={onCheckUpdate}
+          >
+            <RefreshCw size={14} className={checkingUpdate ? 'aurora-spin' : undefined} />
+            <span>
+              {checkingUpdate
+                ? 'Checking for updates…'
+                : updateInfo?.update_available
+                  ? `Update ready (v${updateInfo.latest_version})`
                   : updateInfo?.checked
                     ? `Up to date (v${version})`
                     : updateInfo?.error
                       ? 'Update check unavailable'
                       : 'Check for updates'}
-              </span>
-            </button>
-          </div>
-        )}
+            </span>
+          </button>
+          {onToggleAutoDownloadUpdates && (
+            <label className="aurora-smart-update-toggle">
+              <input
+                type="checkbox"
+                checked={autoDownloadUpdates}
+                onChange={(e) => onToggleAutoDownloadUpdates(e.target.checked)}
+              />
+              <span>Automatically download updates</span>
+            </label>
+          )}
+        </div>
 
         <div className="aurora-rail-sheet-foot">
           <button
@@ -1339,7 +1401,7 @@ export function AuroraSettingsPage({
   onAccent: (value: AccentColor) => void
   onReducedMotion: (value: boolean) => void
   onAddProject?: () => Promise<number | null>
-  onZfConnect?: (projectId: number) => Promise<void>
+  onZfConnect?: (projectId: number, allowStagedWrites?: boolean) => Promise<void>
   onZfNewPairingCode?: () => Promise<void>
   onZfDisconnect?: () => Promise<void>
   onSaveProviderKey: (provider: ProviderId, key: string) => Promise<boolean>
@@ -1384,6 +1446,7 @@ export function AuroraSettingsPage({
     zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? null
   )
   const [zfCodeCopied, setZfCodeCopied] = useState(false)
+  const [zfAllowStagedWrites, setZfAllowStagedWrites] = useState(false)
   const [zfUrlCopied, setZfUrlCopied] = useState(false)
   const [languageMenuOpen, setLanguageMenuOpen] = useState(false)
   const [providerPanelOpen, setProviderPanelOpen] = useState(false)
@@ -1975,12 +2038,12 @@ export function AuroraSettingsPage({
                             onClick={() => {
                               const target = zfSelectedProjectId ?? zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? null
                               if (target !== null) {
-                                void onZfConnect?.(target)
+                                void onZfConnect?.(target, zfAllowStagedWrites)
                               } else if (onAddProject) {
                                 void onAddProject().then((id) => {
                                   if (id !== null) {
                                     setZfSelectedProjectId(id)
-                                    void onZfConnect?.(id)
+                                    void onZfConnect?.(id, zfAllowStagedWrites)
                                   }
                                 })
                               }
@@ -1990,6 +2053,16 @@ export function AuroraSettingsPage({
                           </button>
                         )}
                       </div>
+
+                      <label className="aurora-smart-update-toggle" style={{ marginTop: 8 }}>
+                        <input
+                          type="checkbox"
+                          checked={zfAllowStagedWrites}
+                          disabled={actionBusy || zeroFriction?.state === 'connected'}
+                          onChange={(e) => setZfAllowStagedWrites(e.target.checked)}
+                        />
+                        <span>Allow staged edits (requires local approval; read-only by default)</span>
+                      </label>
 
                       {zeroFriction?.pairing_code && (
                         <div className="aurora-zf-code-inline" role="status" aria-label="One-time pairing code">

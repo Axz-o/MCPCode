@@ -24,6 +24,7 @@ from .tls import create_httpx_async_client
 from .ws_client import AsyncWebSocketClient, WebSocketClosedError, WebSocketHandshakeError
 
 ALLOWED_DESKTOP_TOOLS = frozenset({"list_files", "read_file"})
+STAGED_WRITE_TOOLS = frozenset({"write_file"})
 DEFAULT_GATEWAY_URL = "https://mcp-code-gateway.axooff.workers.dev"
 
 ProtocolMode = Literal["auto", "workers", "poc"]
@@ -91,6 +92,7 @@ class DesktopRelayAgent:
         use_websocket: bool = True,
         heartbeat_interval_seconds: float = 45.0,
         max_backoff_seconds: float = 30.0,
+        allow_staged_writes: bool = False,
         on_state_change: Callable[[ConnectionState], None] | None = None,
     ) -> None:
         self.gateway_url = resolve_gateway_url(gateway_url)
@@ -112,6 +114,7 @@ class DesktopRelayAgent:
         self.use_websocket = bool(use_websocket)
         self.heartbeat_interval_seconds = max(5.0, float(heartbeat_interval_seconds))
         self.max_backoff_seconds = max(1.0, float(max_backoff_seconds))
+        self.allow_staged_writes = bool(allow_staged_writes)
         self._on_state_change = on_state_change
 
         self.device_id, self._priv_key = self._load_or_create_identity()
@@ -207,6 +210,7 @@ class DesktopRelayAgent:
                 "nonce": nonce,
                 "signature_b64": _b64url_encode(sig_bytes),
                 "label": self.device_label,
+                "allow_staged_writes": self.allow_staged_writes,
             },
         )
         reg_resp.raise_for_status()
@@ -290,7 +294,11 @@ class DesktopRelayAgent:
         return False
 
     async def _call_local_mcp(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
-        if tool_name not in ALLOWED_DESKTOP_TOOLS:
+        is_ro = tool_name in ALLOWED_DESKTOP_TOOLS
+        is_sw = tool_name in STAGED_WRITE_TOOLS
+        if not is_ro and not is_sw:
+            return {"isError": True, "error": "Operation blocked: read-only"}
+        if is_sw and not self.allow_staged_writes:
             return {"isError": True, "error": "Operation blocked: read-only"}
 
         if self._local_executor is not None:
@@ -306,6 +314,12 @@ class DesktopRelayAgent:
                 "path": str(arguments.get("path", ".")),
                 "offset": max(0, int(arguments.get("offset", 0))),
                 "limit": max(1, min(int(arguments.get("limit", 50)), 100)),
+            }
+        elif tool_name == "write_file":
+            mcp_args = {
+                "project_id": self.bound_project_id,
+                "path": str(arguments["path"]),
+                "content": str(arguments["content"]),
             }
         else:
             mcp_args = {
