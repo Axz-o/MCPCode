@@ -36,22 +36,26 @@ export interface DispatchedCommand {
 
 export class GatewayHubCore {
   private schemaReady = false;
+  private lastPruneMs = 0;
   private readonly waiters = new Map<string, (outcome: CommandOutcome) => void>();
   private readonly sql: SqlStorageLike;
   private readonly config: GatewayConfig;
   private readonly nowMs: () => number;
   private readonly onCommandEnqueued?: (deviceId: string, cmd: DispatchedCommand) => boolean;
+  private readonly isWsConnected?: (deviceId: string) => boolean;
 
   constructor(
     sql: SqlStorageLike,
     config: GatewayConfig,
     nowMs: () => number = () => Date.now(),
     onCommandEnqueued?: (deviceId: string, cmd: DispatchedCommand) => boolean,
+    isWsConnected?: (deviceId: string) => boolean,
   ) {
     this.sql = sql;
     this.config = config;
     this.nowMs = nowMs;
     this.onCommandEnqueued = onCommandEnqueued;
+    this.isWsConnected = isWsConnected;
   }
 
   ensureSchema(): void {
@@ -157,11 +161,14 @@ export class GatewayHubCore {
   }
 
   private pruneExpiredState(now: number): void {
+    if (now - this.lastPruneMs < 30_000) return;
+    this.lastPruneMs = now;
     this.sql.exec(`DELETE FROM relay_challenges WHERE expires_at_ms < ?`, now);
     this.sql.exec(`DELETE FROM oauth_transactions WHERE expires_at_ms < ?`, now - 60_000);
     this.sql.exec(`DELETE FROM oauth_auth_codes WHERE expires_at_ms < ?`, now - 60_000);
     this.sql.exec(`DELETE FROM pairing_codes WHERE expires_at_ms < ?`, now - 300_000);
     this.sql.exec(`DELETE FROM rate_limits WHERE window_start_ms < ?`, now - 120_000);
+    this.sql.exec(`DELETE FROM oauth_clients WHERE created_at_ms < ?`, now - 30 * 86_400_000);
   }
 
   recordAudit(entry: AuditEntryInput): void {
@@ -181,7 +188,7 @@ export class GatewayHubCore {
       entry.reasonCode,
     );
     this.sql.exec(
-      `DELETE FROM audit_log WHERE id NOT IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT ?)`,
+      `DELETE FROM audit_log WHERE id <= COALESCE((SELECT MAX(id) FROM audit_log), 0) - ?`,
       this.config.auditRetentionRows,
     );
   }
@@ -251,6 +258,20 @@ export class GatewayHubCore {
     toolName: string,
     correlationId: string,
   ): void {
+    if (this.waiters.size >= 50) {
+      this.recordAudit({
+        correlationId,
+        action: "mcp_tool_call",
+        toolName,
+        userId,
+        deviceId,
+        decision: "rate_limit",
+        httpStatus: 429,
+        reasonCode: "gateway_global_capacity_limit",
+      });
+      throw new HttpError(429, "gateway_capacity_exceeded", "Gateway concurrency capacity reached");
+    }
+
     const now = this.nowMs();
     const staleCutoff = now - this.config.commandTimeoutMs - 1000;
     this.sql.exec(`DELETE FROM relay_commands WHERE created_at_ms < ?`, staleCutoff);
@@ -436,6 +457,11 @@ export class GatewayHubCore {
     }
     this.sql.exec(`UPDATE devices SET last_seen_ms = ? WHERE device_id = ?`, now, deviceId);
     return dev;
+  }
+
+  touchDeviceLastSeen(deviceId: string): void {
+    this.ensureSchema();
+    this.sql.exec(`UPDATE devices SET last_seen_ms = ? WHERE device_id = ?`, this.nowMs(), deviceId);
   }
 
   async createPairingCode(
@@ -1282,10 +1308,10 @@ export class GatewayHubCore {
         const devRows = this.sql
           .exec(`SELECT label, last_seen_ms, revoked_at_ms FROM devices WHERE device_id = ?`, grant.device_id)
           .toArray();
-        const active =
-          devRows.length > 0 &&
-          (devRows[0].revoked_at_ms === null || devRows[0].revoked_at_ms === undefined) &&
-          this.nowMs() - Number(devRows[0].last_seen_ms) < 30_000;
+        const notRevoked =
+          devRows.length > 0 && (devRows[0].revoked_at_ms === null || devRows[0].revoked_at_ms === undefined);
+        const wsLive = this.isWsConnected ? this.isWsConnected(grant.device_id) : false;
+        const active = notRevoked && (wsLive || this.nowMs() - Number(devRows[0].last_seen_ms) < 35_000);
         this.recordAudit({
           correlationId,
           action: "mcp_tool_call",

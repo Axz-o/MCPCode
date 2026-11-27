@@ -89,7 +89,7 @@ class DesktopRelayAgent:
         logger: MetadataLogger | None = None,
         protocol_mode: ProtocolMode = "auto",
         use_websocket: bool = True,
-        heartbeat_interval_seconds: float = 25.0,
+        heartbeat_interval_seconds: float = 20.0,
         max_backoff_seconds: float = 30.0,
         on_state_change: Callable[[ConnectionState], None] | None = None,
     ) -> None:

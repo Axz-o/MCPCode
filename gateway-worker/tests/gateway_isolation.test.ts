@@ -523,3 +523,95 @@ test("P2-M1 WebSocket Hibernation push callback delivers command immediately", a
   const res = await rpcPromise;
   assert.equal((res?.result as Record<string, unknown>).isError, false);
 });
+
+test("P2-M4 & P2-M5: WS heartbeat keeps device online, CSRF tx_id required, bounded formData, and O(1) audit retention", async () => {
+  let now = 1_700_000_000_000;
+  const sql = makeSqliteAdapter();
+  const config = parseGatewayConfig({
+    ENVIRONMENT: "production",
+    HMAC_SECRET: "prod-test-secret-with-at-least-32-characters",
+    MAX_BODY_BYTES: "1024",
+    AUDIT_RETENTION_ROWS: "100",
+  });
+  let wsConnected = false;
+  const hub = new GatewayHubCore(sql, config, () => now, undefined, () => wsConnected);
+  const dev = await registerAndPair(hub, "dev_hb", "HB Laptop", "corr_hb_setup");
+  const grant = await hub.verifyAccessToken(dev.tokens.access_token, "corr_hb_verify");
+
+  // Advance 40s (> 35s) without heartbeat -> offline when WS disconnected
+  now += 40_000;
+  const offlineRes = await hub.handleMcpRpc(
+    grant,
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "device_status", arguments: {} } },
+    "203.0.113.60",
+    "corr_hb_off",
+    500,
+  );
+  assert.equal(((offlineRes?.result as Record<string, unknown>).structuredContent as Record<string, unknown>).connected, false);
+
+  // WS ping updates last_seen_ms -> online
+  hub.touchDeviceLastSeen("dev_hb");
+  const onlineByPing = await hub.handleMcpRpc(
+    grant,
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "device_status", arguments: {} } },
+    "203.0.113.60",
+    "corr_hb_ping",
+    500,
+  );
+  assert.equal(((onlineByPing?.result as Record<string, unknown>).structuredContent as Record<string, unknown>).connected, true);
+
+  // Even after 40s, live WS connection keeps device_status connected: true
+  now += 40_000;
+  wsConnected = true;
+  const onlineByWs = await hub.handleMcpRpc(
+    grant,
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "device_status", arguments: {} } },
+    "203.0.113.60",
+    "corr_hb_ws",
+    500,
+  );
+  assert.equal(((onlineByWs?.result as Record<string, unknown>).structuredContent as Record<string, unknown>).connected, true);
+
+  // DO HTTP boundary: POST /oauth/authorize without tx_id is rejected (no CSRF bypass)
+  const fakeCtx = {
+    storage: { sql },
+    blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
+  } as unknown as DurableObjectState;
+  const doInstance = new GatewayHubDO(fakeCtx, {
+    GATEWAY_DO: {} as DurableObjectNamespace,
+    ENVIRONMENT: "production",
+    HMAC_SECRET: "prod-test-secret-with-at-least-32-characters",
+    MAX_BODY_BYTES: "1024",
+  });
+  const missingTx = await doInstance.fetch(
+    new Request("https://gw.example/oauth/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: "pairing_code=AAAABBBBCCCC&consent=yes",
+    }),
+  );
+  assert.equal(missingTx.status, 400);
+
+  // Oversized formData is rejected with 413
+  const oversizedForm = await doInstance.fetch(
+    new Request("https://gw.example/oauth/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: `grant_type=authorization_code&code=${"a".repeat(1500)}`,
+    }),
+  );
+  assert.equal(oversizedForm.status, 413);
+
+  // Audit retention cap (100 rows)
+  for (let i = 0; i < 120; i += 1) {
+    hub.recordAudit({
+      correlationId: `corr_ret_${i}`,
+      action: "test_retention",
+      decision: "allow",
+      httpStatus: 200,
+      reasonCode: "ok",
+    });
+  }
+  const retained = hub.listAuditRecords(200);
+  assert.equal(retained.length, 100);
+});

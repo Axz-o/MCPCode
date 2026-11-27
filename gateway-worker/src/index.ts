@@ -110,6 +110,30 @@ async function readBoundedJson(request: Request, maxBodyBytes: number): Promise<
   }
 }
 
+async function readBoundedFormData(request: Request, maxBodyBytes: number): Promise<FormData> {
+  const lenHeader = request.headers.get("content-length");
+  if (lenHeader) {
+    const parsed = Number.parseInt(lenHeader, 10);
+    if (Number.isFinite(parsed) && parsed > maxBodyBytes) {
+      throw new HttpError(413, "payload_too_large", "Request body exceeds MAX_BODY_BYTES");
+    }
+  }
+  const buf = await request.arrayBuffer();
+  if (buf.byteLength > maxBodyBytes) {
+    throw new HttpError(413, "payload_too_large", "Request body exceeds MAX_BODY_BYTES");
+  }
+  const cloned = new Request(request.url, {
+    method: request.method,
+    headers: request.headers,
+    body: buf,
+  });
+  try {
+    return await cloned.formData();
+  } catch {
+    throw new HttpError(400, "invalid_form_data", "Malformed form data");
+  }
+}
+
 export class GatewayHubDO implements DurableObject {
   private readonly ctx: DurableObjectState;
   private readonly env: Env;
@@ -127,6 +151,7 @@ export class GatewayHubDO implements DurableObject {
         this.config,
         () => Date.now(),
         (deviceId, cmd) => this.pushOverHibernatedWebSocket(deviceId, cmd),
+        (deviceId) => (typeof this.ctx.getWebSockets === "function" ? this.ctx.getWebSockets(deviceId).length > 0 : false),
       );
       void this.ctx.blockConcurrencyWhile(async () => {
         this.core?.ensureSchema();
@@ -170,6 +195,7 @@ export class GatewayHubDO implements DurableObject {
     try {
       const msg = JSON.parse(raw) as Record<string, unknown>;
       if (msg.type === "ping") {
+        this.core.touchDeviceLastSeen(deviceId);
         ws.send(JSON.stringify({ type: "pong" }));
         return;
       }
@@ -305,35 +331,19 @@ export class GatewayHubDO implements DurableObject {
         this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
           action: "oauth_authorize",
         });
-        const form = await request.formData();
+        const form = await readBoundedFormData(request, this.config.maxBodyBytes);
         const txId = form.get("tx_id") ? String(form.get("tx_id")) : "";
-        let authParams: {
-          client_id: string;
-          redirect_uri: string;
-          code_challenge: string;
-          code_challenge_method: string;
-          resource?: string;
-          state?: string;
-        };
-        if (txId) {
-          authParams = this.core.consumeAuthorizeTransaction(txId, String(form.get("csrf_token") ?? ""));
-          const decision = String(form.get("decision") ?? "approve");
-          if (decision === "deny" || String(form.get("consent") ?? "") !== "yes") {
-            const denyUrl = new URL(authParams.redirect_uri);
-            denyUrl.searchParams.set("error", "access_denied");
-            denyUrl.searchParams.set("iss", baseUrl);
-            if (authParams.state) denyUrl.searchParams.set("state", authParams.state);
-            return Response.redirect(denyUrl.toString(), 302);
-          }
-        } else {
-          authParams = {
-            client_id: String(form.get("client_id") ?? ""),
-            redirect_uri: String(form.get("redirect_uri") ?? ""),
-            code_challenge: String(form.get("code_challenge") ?? ""),
-            code_challenge_method: String(form.get("code_challenge_method") ?? ""),
-            resource: form.get("resource") ? String(form.get("resource")) : undefined,
-            state: form.get("state") ? String(form.get("state")) : undefined,
-          };
+        if (!txId) {
+          throw new HttpError(400, "invalid_request", "Missing authorize transaction");
+        }
+        const authParams = this.core.consumeAuthorizeTransaction(txId, String(form.get("csrf_token") ?? ""));
+        const decision = String(form.get("decision") ?? "approve");
+        if (decision === "deny" || String(form.get("consent") ?? "") !== "yes") {
+          const denyUrl = new URL(authParams.redirect_uri);
+          denyUrl.searchParams.set("error", "access_denied");
+          denyUrl.searchParams.set("iss", baseUrl);
+          if (authParams.state) denyUrl.searchParams.set("state", authParams.state);
+          return Response.redirect(denyUrl.toString(), 302);
         }
 
         const result = await this.core.authorizeWithPairingCode(
@@ -355,7 +365,7 @@ export class GatewayHubDO implements DurableObject {
         this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
           action: "oauth_token",
         });
-        const form = await request.formData();
+        const form = await readBoundedFormData(request, this.config.maxBodyBytes);
         const tok = await this.core.exchangeToken(
           {
             grant_type: String(form.get("grant_type") ?? ""),
@@ -371,7 +381,10 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/oauth/revoke" && request.method === "POST") {
-        const form = await request.formData();
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "oauth_revoke",
+        });
+        const form = await readBoundedFormData(request, this.config.maxBodyBytes);
         const token = String(form.get("token") ?? "");
         if (token) {
           await this.core.revokeToken(token, correlationId);
@@ -406,6 +419,9 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/relay/ws" && request.method === "GET") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "relay_ws",
+        });
         if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
           throw new HttpError(426, "upgrade_required", "WebSocket upgrade required");
         }
@@ -420,6 +436,9 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/relay/pairing-code" && request.method === "POST") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "relay_pairing_code",
+        });
         const body = await readBoundedJson(request, this.config.maxBodyBytes);
         const res = await this.core.createPairingCode(
           String(body.device_id ?? ""),
@@ -431,12 +450,18 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/relay/poll" && request.method === "POST") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "relay_poll",
+        });
         const body = await readBoundedJson(request, this.config.maxBodyBytes);
         const cmd = await this.core.pollPendingCommand(String(body.device_id ?? ""), String(body.relay_ticket ?? ""));
         return jsonResponse({ command: cmd }, 200);
       }
 
       if (path === "/relay/respond" && request.method === "POST") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "relay_respond",
+        });
         const body = await readBoundedJson(request, this.config.maxBodyBytes);
         await this.core.submitCommandResult(
           String(body.device_id ?? ""),
@@ -449,6 +474,9 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/relay/disconnect" && request.method === "POST") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "relay_disconnect",
+        });
         const body = await readBoundedJson(request, this.config.maxBodyBytes);
         await this.core.disconnectDevice(String(body.device_id ?? ""), String(body.relay_ticket ?? ""), correlationId);
         return jsonResponse({ ok: true }, 200);
