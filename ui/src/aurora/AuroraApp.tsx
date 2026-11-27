@@ -144,13 +144,13 @@ export default function AuroraApp() {
         if (res?.ready && res.version) {
           setPreparedUpdate({
             version: res.version,
-            current_version: res.current_version ?? '0.3.0-rc.1',
+            current_version: res.current_version ?? '0.3.0',
           })
           setUpdateInfo({
             checked: true,
             update_available: true,
             latest_version: res.version,
-            current_version: res.current_version ?? '0.3.0-rc.1',
+            current_version: res.current_version ?? '0.3.0',
             release_url: '',
             download_url: '',
           } as AppUpdateInfo)
@@ -177,7 +177,7 @@ export default function AuroraApp() {
     return () => window.clearTimeout(retryTimer)
   }, [autoDownloadUpdates, checkUpdates, preparedUpdate])
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('appearance')
-  const [appVersion, setAppVersion] = useState('0.3.0-rc.1')
+  const [appVersion, setAppVersion] = useState('0.3.0')
   const [showWhatsNew, setShowWhatsNew] = useState(false)
   const [whatsNewPrevVersion, setWhatsNewPrevVersion] = useState<string | null>(null)
   const [installingUpdate, setInstallingUpdate] = useState(false)

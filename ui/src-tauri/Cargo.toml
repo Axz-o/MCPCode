@@ -1,6 +1,6 @@
 [package]
 name = "mcp-code-liquid"
-version = "0.3.0-rc.1"
+version = "0.3.0"
 description = "Local, approval-gated MCP coding workspace"
 authors = ["MCP Code contributors"]
 license = "MIT"
