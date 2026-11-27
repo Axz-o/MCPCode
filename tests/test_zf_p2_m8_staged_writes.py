@@ -152,6 +152,39 @@ def test_live_gateway_staged_write_approve_and_reject():
 
                     svc.approve(change2_id)
                     assert notes_path.read_text(encoding="utf-8") == "approved_text\n"
+
+                    # 4. In-app MCP chat bridge: enqueue command in desktop app -> read_app_chat -> reply_app_chat
+                    proj_id = int(svc.list_projects()[0]["id"])
+                    queued = svc.store.enqueue_mico_command(proj_id, "hej z apki")
+                    cmd_id = str(queued["command"]["id"])
+
+                    chat_read = await client.post(
+                        f"{DEFAULT_GATEWAY_URL}/mcp",
+                        headers=headers,
+                        json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "read_app_chat", "arguments": {"limit": 10}}},
+                    )
+                    assert chat_read.status_code == 200
+                    cr_res = chat_read.json()["result"]
+                    assert cr_res["isError"] is False
+                    pending = cr_res["structuredContent"]["pending_commands"]
+                    assert any(c["command_id"] == cmd_id and c["text"] == "hej z apki" for c in pending)
+
+                    chat_reply = await client.post(
+                        f"{DEFAULT_GATEWAY_URL}/mcp",
+                        headers=headers,
+                        json={
+                            "jsonrpc": "2.0",
+                            "id": 4,
+                            "method": "tools/call",
+                            "params": {"name": "reply_app_chat", "arguments": {"command_id": cmd_id, "text": "Hej! Odebralem wiadomosc z apki."}},
+                        },
+                    )
+                    assert chat_reply.status_code == 200
+                    rep_res = chat_reply.json()["result"]
+                    assert rep_res["isError"] is False
+                    assert rep_res["structuredContent"]["status"] == "completed"
+                    cmds = svc.store.list_mico_commands(proj_id)
+                    assert any(c["id"] == cmd_id and c["status"] == "completed" for c in cmds)
             finally:
                 await connector.stop(revoke=True)
 

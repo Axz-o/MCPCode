@@ -84,7 +84,11 @@ export function validateReadOnlyPath(
 }
 
 export function isReadOnlyToolAllowed(toolName: string): boolean {
-  return toolName === "device_status" || toolName === "list_files" || toolName === "read_file";
+  return toolName === "device_status" || toolName === "list_files" || toolName === "read_file" || toolName === "read_app_chat";
+}
+
+export function isChatReplyToolAllowed(toolName: string): boolean {
+  return toolName === "reply_app_chat";
 }
 
 export function isStagedWriteToolAllowed(toolName: string): boolean {
@@ -127,6 +131,33 @@ export function sanitizeToolArguments(
     const startLine = Number.isInteger(args.start_line) ? Math.max(1, Number(args.start_line)) : 1;
     const maxLines = Number.isInteger(args.max_lines) ? Math.min(200, Math.max(1, Number(args.max_lines))) : 120;
     return { ok: true, cleanArgs: { path: pathCheck.normalized, start_line: startLine, max_lines: maxLines } };
+  }
+
+  if (toolName === "read_app_chat") {
+    const allowed = new Set(["limit"]);
+    if (keys.some((k) => !allowed.has(k))) {
+      return { ok: false, reason: "unexpected_tool_arguments" };
+    }
+    const limit = Number.isInteger(args.limit) ? Math.min(50, Math.max(1, Number(args.limit))) : 20;
+    return { ok: true, cleanArgs: { limit } };
+  }
+
+  if (toolName === "reply_app_chat") {
+    const allowed = new Set(["command_id", "text"]);
+    if (keys.some((k) => !allowed.has(k))) {
+      return { ok: false, reason: "unexpected_tool_arguments" };
+    }
+    const cmdId = typeof args.command_id === "string" ? args.command_id.trim() : "";
+    if (!cmdId || cmdId.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(cmdId)) {
+      return { ok: false, reason: "invalid_command_id" };
+    }
+    if (typeof args.text !== "string" || args.text.trim() === "") {
+      return { ok: false, reason: "missing_reply_text" };
+    }
+    if (args.text.length > 20_000) {
+      return { ok: false, reason: "reply_text_too_large" };
+    }
+    return { ok: true, cleanArgs: { command_id: cmdId, text: args.text.trim() } };
   }
 
   if (toolName === "write_file") {

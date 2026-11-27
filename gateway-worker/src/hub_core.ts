@@ -8,7 +8,7 @@ import {
   sha256Hex,
   verifyEd25519Signature,
 } from "./crypto.ts";
-import { isAllowedRedirectUri, isReadOnlyToolAllowed, isStagedWriteToolAllowed, sanitizeToolArguments } from "./security.ts";
+import { isAllowedRedirectUri, isChatReplyToolAllowed, isReadOnlyToolAllowed, isStagedWriteToolAllowed, sanitizeToolArguments } from "./security.ts";
 import type { AuditDecision, AuditEntryInput, AuditRecord, GatewayConfig, SqlStorageLike } from "./types.ts";
 
 export class HttpError extends Error {
@@ -1274,6 +1274,37 @@ export class GatewayHubCore {
               },
               annotations: readAnnotations,
             },
+            {
+              name: "read_app_chat",
+              description: "Read recent messages and any pending user messages/commands sent from the MCP Code Desktop app chat.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  limit: { type: "integer", minimum: 1, maximum: 50, default: 20 },
+                },
+                additionalProperties: false,
+              },
+              annotations: readAnnotations,
+            },
+            {
+              name: "reply_app_chat",
+              description: "Send a reply back to a pending user command (command_id) in the MCP Code Desktop app chat.",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  command_id: { type: "string" },
+                  text: { type: "string" },
+                },
+                required: ["command_id", "text"],
+                additionalProperties: false,
+              },
+              annotations: {
+                readOnlyHint: false,
+                destructiveHint: false,
+                idempotentHint: false,
+                openWorldHint: false,
+              },
+            },
             ...(grant.allow_staged_writes
               ? [
                   {
@@ -1313,8 +1344,9 @@ export class GatewayHubCore {
       const args = rawArgs as Record<string, unknown>;
 
       const isReadOnly = isReadOnlyToolAllowed(toolName);
+      const isChatReply = isChatReplyToolAllowed(toolName);
       const isStagedWrite = isStagedWriteToolAllowed(toolName);
-      if (!isReadOnly && !isStagedWrite) {
+      if (!isReadOnly && !isChatReply && !isStagedWrite) {
         this.recordAudit({
           correlationId,
           action: "mcp_tool_call",

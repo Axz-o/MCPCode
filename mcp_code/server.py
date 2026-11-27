@@ -229,6 +229,22 @@ def create_server(service: Service | None = None, *, host="127.0.0.1", port=8765
     def submit_mico_reply(command_id: str, text: str) -> dict[str, Any]:
         return service.store.submit_mico_reply(command_id, text)
 
+    @mcp.tool(
+        structured_output=True,
+        description="Read recent chat messages and pending user commands from the bound project app chat.",
+        annotations=read,
+    )
+    def read_app_chat(project_id: int, limit: int = 20) -> dict[str, Any]:
+        return service.store.read_app_chat(project_id, limit)
+
+    @mcp.tool(
+        structured_output=True,
+        description="Send a reply back to a pending user command in the bound project app chat.",
+        annotations=write,
+    )
+    def reply_app_chat(project_id: int, command_id: str, text: str) -> dict[str, Any]:
+        return service.store.reply_app_chat(project_id, command_id, text)
+
     return mcp, BearerGuard(mcp.streamable_http_app(), token or local_token()), runner
 
 

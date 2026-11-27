@@ -488,3 +488,83 @@ class Store:
                 "duplicate": False,
                 "message_id": cur.lastrowid,
             }
+
+    def read_app_chat(self, project_id: int, limit: int = 20) -> dict:
+        self.project(project_id)
+        bounded = min(max(int(limit), 1), 50)
+        with self.lock, self.connect() as db:
+            pending_rows = db.execute(
+                """SELECT id, text, status, created_at FROM mico_commands
+                   WHERE project_id=? AND status IN ('queued','dispatched','waiting')
+                   ORDER BY rowid ASC LIMIT 20""",
+                (project_id,),
+            ).fetchall()
+            db.execute(
+                "UPDATE mico_commands SET status='waiting', updated_at=CURRENT_TIMESTAMP WHERE project_id=? AND status='queued'",
+                (project_id,),
+            )
+            msg_rows = db.execute(
+                """SELECT role, content, command_id, created_at FROM chat_messages
+                   WHERE project_id=? ORDER BY id DESC LIMIT ?""",
+                (project_id, bounded),
+            ).fetchall()
+        messages = [
+            {
+                "role": r["role"],
+                "content": r["content"],
+                "command_id": r["command_id"],
+                "created_at": r["created_at"],
+            }
+            for r in reversed(msg_rows)
+        ]
+        pending_commands = [
+            {
+                "command_id": r["id"],
+                "text": r["text"],
+                "status": "waiting" if r["status"] == "queued" else r["status"],
+                "created_at": r["created_at"],
+            }
+            for r in pending_rows
+        ]
+        return {"project_id": project_id, "pending_commands": pending_commands, "messages": messages}
+
+    def reply_app_chat(self, project_id: int, command_id: str, text: str) -> dict:
+        self.project(project_id)
+        cmd_id = command_id.strip()
+        clean_text = text.strip()
+        if not cmd_id:
+            raise ValueError("Missing command_id.")
+        if not clean_text or len(clean_text) > 20_000:
+            raise ValueError("Reply text must be 1–20000 characters.")
+        with self.lock, self.connect() as db:
+            cmd = db.execute(
+                "SELECT * FROM mico_commands WHERE id=? AND project_id=?",
+                (cmd_id, project_id),
+            ).fetchone()
+            if not cmd:
+                raise KeyError("Unknown command for this project.")
+            existing = db.execute(
+                "SELECT id FROM chat_messages WHERE project_id=? AND role='assistant' AND command_id=? LIMIT 1",
+                (project_id, cmd_id),
+            ).fetchone()
+            if existing:
+                db.execute(
+                    "UPDATE mico_commands SET status='completed', widget_detail=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (cmd_id,),
+                )
+                return {"ok": True, "command_id": cmd_id, "status": "completed", "duplicate": True}
+            cur = db.execute(
+                "INSERT INTO chat_messages(project_id,role,content,model,command_id) VALUES(?,?,?,?,?)",
+                (project_id, "assistant", clean_text, "chatgpt-bridge", cmd_id),
+            )
+            db.execute(
+                "UPDATE mico_commands SET status='completed', widget_detail=NULL, updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (cmd_id,),
+            )
+            return {
+                "ok": True,
+                "command_id": cmd_id,
+                "status": "completed",
+                "duplicate": False,
+                "message_id": cur.lastrowid,
+            }

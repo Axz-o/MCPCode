@@ -23,7 +23,8 @@ from .logging_meta import MetadataLogger
 from .tls import create_httpx_async_client
 from .ws_client import AsyncWebSocketClient, WebSocketClosedError, WebSocketHandshakeError
 
-ALLOWED_DESKTOP_TOOLS = frozenset({"list_files", "read_file"})
+ALLOWED_DESKTOP_TOOLS = frozenset({"list_files", "read_file", "read_app_chat"})
+CHAT_REPLY_TOOLS = frozenset({"reply_app_chat"})
 STAGED_WRITE_TOOLS = frozenset({"write_file"})
 DEFAULT_GATEWAY_URL = "https://mcp-code-gateway.axooff.workers.dev"
 
@@ -295,8 +296,9 @@ class DesktopRelayAgent:
 
     async def _call_local_mcp(self, tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         is_ro = tool_name in ALLOWED_DESKTOP_TOOLS
+        is_chat = tool_name in CHAT_REPLY_TOOLS
         is_sw = tool_name in STAGED_WRITE_TOOLS
-        if not is_ro and not is_sw:
+        if not is_ro and not is_chat and not is_sw:
             return {"isError": True, "error": "Operation blocked: read-only"}
         if is_sw and not self.allow_staged_writes:
             return {"isError": True, "error": "Operation blocked: read-only"}
@@ -314,6 +316,17 @@ class DesktopRelayAgent:
                 "path": str(arguments.get("path", ".")),
                 "offset": max(0, int(arguments.get("offset", 0))),
                 "limit": max(1, min(int(arguments.get("limit", 50)), 100)),
+            }
+        elif tool_name == "read_app_chat":
+            mcp_args = {
+                "project_id": self.bound_project_id,
+                "limit": max(1, min(int(arguments.get("limit", 20)), 50)),
+            }
+        elif tool_name == "reply_app_chat":
+            mcp_args = {
+                "project_id": self.bound_project_id,
+                "command_id": str(arguments["command_id"]),
+                "text": str(arguments["text"]),
             }
         elif tool_name == "write_file":
             mcp_args = {
