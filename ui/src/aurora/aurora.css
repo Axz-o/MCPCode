@@ -6062,7 +6062,8 @@
   padding: 5px;
   border-radius: 11px;
   border: 1px solid var(--a-line-strong);
-  background: var(--a-popover);
+  background: var(--a-popover, #1c1e24);
+  backdrop-filter: blur(18px);
   box-shadow: var(--a-shadow-popover);
   color: var(--a-text);
 }

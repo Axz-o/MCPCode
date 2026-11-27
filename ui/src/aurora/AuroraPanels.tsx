@@ -77,7 +77,9 @@ function AuroraProjectSelect({
           <ChevronDown size={14} />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
-      <SelectPrimitive.Portal>
+      <SelectPrimitive.Portal
+        container={typeof document !== 'undefined' ? (document.querySelector('.aurora-app') as HTMLElement | null) ?? undefined : undefined}
+      >
         <SelectPrimitive.Content className="aurora-select-content" position="popper" sideOffset={6}>
           <SelectPrimitive.Viewport className="aurora-select-viewport">
             {options.map((opt) => (
