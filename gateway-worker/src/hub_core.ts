@@ -1,0 +1,1022 @@
+import {
+  constantTimeEqual,
+  generatePairingCode,
+  hmacSha256Hex,
+  normalizePairingCode,
+  randomToken,
+  sha256B64Url,
+  sha256Hex,
+  verifyEd25519Signature,
+} from "./crypto.ts";
+import { isReadOnlyToolAllowed, validateReadOnlyPath } from "./security.ts";
+import type { AuditDecision, AuditEntryInput, AuditRecord, GatewayConfig, SqlStorageLike } from "./types.ts";
+
+export class HttpError extends Error {
+  readonly status: number;
+  readonly code: string;
+
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export interface CommandOutcome {
+  ok: boolean;
+  result?: Record<string, unknown>;
+  error?: string;
+}
+
+export class GatewayHubCore {
+  private schemaReady = false;
+  private readonly waiters = new Map<string, (outcome: CommandOutcome) => void>();
+  private readonly sql: SqlStorageLike;
+  private readonly config: GatewayConfig;
+  private readonly nowMs: () => number;
+
+  constructor(sql: SqlStorageLike, config: GatewayConfig, nowMs: () => number = () => Date.now()) {
+    this.sql = sql;
+    this.config = config;
+    this.nowMs = nowMs;
+  }
+
+  ensureSchema(): void {
+    if (this.schemaReady) return;
+    this.sql.exec(`
+      CREATE TABLE IF NOT EXISTS devices (
+        device_id TEXT PRIMARY KEY,
+        public_key_b64 TEXT NOT NULL,
+        label TEXT NOT NULL,
+        owner_user_id TEXT,
+        session_gen INTEGER NOT NULL DEFAULT 1,
+        ticket_sha256 TEXT NOT NULL,
+        last_seen_ms INTEGER NOT NULL,
+        revoked_at_ms INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS relay_challenges (
+        device_id TEXT PRIMARY KEY,
+        nonce TEXT NOT NULL,
+        expires_at_ms INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS pairing_codes (
+        code_hmac TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        expires_at_ms INTEGER NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        consumed_at_ms INTEGER,
+        locked_at_ms INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS oauth_clients (
+        client_id TEXT PRIMARY KEY,
+        redirect_uris_json TEXT NOT NULL,
+        client_name TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS oauth_auth_codes (
+        code_sha256 TEXT PRIMARY KEY,
+        client_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        resource TEXT,
+        expires_at_ms INTEGER NOT NULL,
+        used_at_ms INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS oauth_tokens (
+        token_sha256 TEXT PRIMARY KEY,
+        token_type TEXT NOT NULL,
+        family_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        device_id TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        expires_at_ms INTEGER NOT NULL,
+        revoked_at_ms INTEGER
+      );
+      CREATE TABLE IF NOT EXISTS rate_limits (
+        bucket_key TEXT PRIMARY KEY,
+        window_start_ms INTEGER NOT NULL,
+        count INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS audit_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts_ms INTEGER NOT NULL,
+        correlation_id TEXT NOT NULL,
+        action TEXT NOT NULL,
+        tool_name TEXT,
+        user_id TEXT,
+        device_id TEXT,
+        decision TEXT NOT NULL,
+        reason_code TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS relay_commands (
+        cmd_id TEXT PRIMARY KEY,
+        device_id TEXT NOT NULL,
+        user_id TEXT NOT NULL,
+        tool_name TEXT NOT NULL,
+        args_json TEXT NOT NULL,
+        status TEXT NOT NULL,
+        created_at_ms INTEGER NOT NULL
+      );
+    `);
+    this.schemaReady = true;
+  }
+
+  recordAudit(entry: AuditEntryInput): void {
+    this.ensureSchema();
+    const now = this.nowMs();
+    this.sql.exec(
+      `INSERT INTO audit_log (ts_ms, correlation_id, action, tool_name, user_id, device_id, decision, reason_code)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      now,
+      entry.correlationId,
+      entry.action,
+      entry.toolName ?? null,
+      entry.userId ?? null,
+      entry.deviceId ?? null,
+      entry.decision,
+      entry.reasonCode,
+    );
+    this.sql.exec(
+      `DELETE FROM audit_log WHERE id NOT IN (SELECT id FROM audit_log ORDER BY id DESC LIMIT ?)`,
+      this.config.auditRetentionRows,
+    );
+  }
+
+  listAuditRecords(limit = 50): AuditRecord[] {
+    this.ensureSchema();
+    const rows = this.sql
+      .exec(
+        `SELECT id, ts_ms, correlation_id, action, tool_name, user_id, device_id, decision, reason_code
+         FROM audit_log ORDER BY id DESC LIMIT ?`,
+        limit,
+      )
+      .toArray();
+    return rows as unknown as AuditRecord[];
+  }
+
+  checkRateLimit(
+    bucketKey: string,
+    limitPerMin: number,
+    correlationId: string,
+    meta: { action: string; userId?: string | null; deviceId?: string | null; toolName?: string | null },
+  ): void {
+    this.ensureSchema();
+    const now = this.nowMs();
+    const windowMs = 60_000;
+    const rows = this.sql
+      .exec(`SELECT window_start_ms, count FROM rate_limits WHERE bucket_key = ?`, bucketKey)
+      .toArray();
+    if (rows.length === 0) {
+      this.sql.exec(
+        `INSERT INTO rate_limits (bucket_key, window_start_ms, count) VALUES (?, ?, 1)`,
+        bucketKey,
+        now,
+      );
+      return;
+    }
+    const row = rows[0];
+    const windowStart = Number(row.window_start_ms);
+    const count = Number(row.count);
+    if (now - windowStart >= windowMs) {
+      this.sql.exec(
+        `UPDATE rate_limits SET window_start_ms = ?, count = 1 WHERE bucket_key = ?`,
+        now,
+        bucketKey,
+      );
+      return;
+    }
+    if (count >= limitPerMin) {
+      this.recordAudit({
+        correlationId,
+        action: meta.action,
+        toolName: meta.toolName,
+        userId: meta.userId,
+        deviceId: meta.deviceId,
+        decision: "rate_limit",
+        reasonCode: `rate_limit_${bucketKey.split(":")[0]}`,
+      });
+      throw new HttpError(429, "rate_limit_exceeded", "Rate limit exceeded");
+    }
+    this.sql.exec(`UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?`, bucketKey);
+  }
+
+  // --- Relay endpoints ---
+
+  createChallenge(deviceId: string): { nonce: string; expires_in: number } {
+    this.ensureSchema();
+    if (!deviceId || deviceId.length > 128) {
+      throw new HttpError(400, "invalid_device_id", "Invalid device_id");
+    }
+    const nonce = randomToken(24);
+    const expiresAt = this.nowMs() + 120_000;
+    this.sql.exec(
+      `INSERT INTO relay_challenges (device_id, nonce, expires_at_ms) VALUES (?, ?, ?)
+       ON CONFLICT(device_id) DO UPDATE SET nonce = excluded.nonce, expires_at_ms = excluded.expires_at_ms`,
+      deviceId,
+      nonce,
+      expiresAt,
+    );
+    return { nonce, expires_in: 120 };
+  }
+
+  async registerDevice(
+    input: {
+      device_id: string;
+      public_key_b64: string;
+      nonce: string;
+      signature_b64: string;
+      label?: string;
+    },
+    correlationId: string,
+  ): Promise<{ device_id: string; relay_ticket: string; session_gen: number }> {
+    this.ensureSchema();
+    const now = this.nowMs();
+    const chRows = this.sql
+      .exec(`SELECT nonce, expires_at_ms FROM relay_challenges WHERE device_id = ?`, input.device_id)
+      .toArray();
+    if (chRows.length === 0) {
+      throw new HttpError(400, "missing_challenge", "Challenge not found");
+    }
+    const ch = chRows[0];
+    this.sql.exec(`DELETE FROM relay_challenges WHERE device_id = ?`, input.device_id);
+    if (now > Number(ch.expires_at_ms) || !constantTimeEqual(String(ch.nonce), input.nonce)) {
+      throw new HttpError(400, "invalid_challenge", "Challenge invalid or expired");
+    }
+
+    const msg = `mcp-zf-register:${input.device_id}:${input.nonce}`;
+    const validSig = await verifyEd25519Signature(input.public_key_b64, msg, input.signature_b64);
+    if (!validSig) {
+      this.recordAudit({
+        correlationId,
+        action: "relay_register",
+        deviceId: input.device_id,
+        decision: "deny",
+        reasonCode: "invalid_ed25519_signature",
+      });
+      throw new HttpError(403, "invalid_signature", "Invalid device signature");
+    }
+
+    const existing = this.sql
+      .exec(`SELECT public_key_b64, session_gen FROM devices WHERE device_id = ?`, input.device_id)
+      .toArray();
+    if (existing.length > 0 && !constantTimeEqual(String(existing[0].public_key_b64), input.public_key_b64)) {
+      this.recordAudit({
+        correlationId,
+        action: "relay_register",
+        deviceId: input.device_id,
+        decision: "deny",
+        reasonCode: "device_key_mismatch",
+      });
+      throw new HttpError(403, "device_key_mismatch", "Device public key mismatch");
+    }
+
+    const ticket = randomToken(32);
+    const ticketSha = await sha256Hex(ticket);
+    const nextGen = existing.length > 0 ? Number(existing[0].session_gen) + 1 : 1;
+    const label = (input.label ?? "Desktop Device").slice(0, 48);
+
+    this.sql.exec(
+      `INSERT INTO devices (device_id, public_key_b64, label, owner_user_id, session_gen, ticket_sha256, last_seen_ms, revoked_at_ms)
+       VALUES (?, ?, ?, NULL, ?, ?, ?, NULL)
+       ON CONFLICT(device_id) DO UPDATE SET
+         label = excluded.label,
+         session_gen = excluded.session_gen,
+         ticket_sha256 = excluded.ticket_sha256,
+         last_seen_ms = excluded.last_seen_ms,
+         revoked_at_ms = NULL`,
+      input.device_id,
+      input.public_key_b64,
+      label,
+      nextGen,
+      ticketSha,
+      now,
+    );
+
+    this.recordAudit({
+      correlationId,
+      action: "relay_register",
+      deviceId: input.device_id,
+      decision: "allow",
+      reasonCode: "registered",
+    });
+    return { device_id: input.device_id, relay_ticket: ticket, session_gen: nextGen };
+  }
+
+  private async authenticateDevice(deviceId: string, ticket: string): Promise<Record<string, unknown>> {
+    this.ensureSchema();
+    const rows = this.sql
+      .exec(
+        `SELECT device_id, owner_user_id, session_gen, ticket_sha256, last_seen_ms, revoked_at_ms
+         FROM devices WHERE device_id = ?`,
+        deviceId,
+      )
+      .toArray();
+    if (rows.length === 0) {
+      throw new HttpError(401, "unknown_device", "Unknown device");
+    }
+    const dev = rows[0];
+    if (dev.revoked_at_ms !== null && dev.revoked_at_ms !== undefined) {
+      throw new HttpError(401, "device_revoked", "Device revoked");
+    }
+    const presentedSha = await sha256Hex(ticket);
+    if (!constantTimeEqual(String(dev.ticket_sha256), presentedSha)) {
+      throw new HttpError(401, "invalid_ticket", "Invalid device ticket");
+    }
+    this.sql.exec(`UPDATE devices SET last_seen_ms = ? WHERE device_id = ?`, this.nowMs(), deviceId);
+    return dev;
+  }
+
+  async createPairingCode(
+    deviceId: string,
+    ticket: string,
+    requestedTtlSeconds: number | undefined,
+    correlationId: string,
+  ): Promise<{ code: string; expires_in: number }> {
+    await this.authenticateDevice(deviceId, ticket);
+    const ttl = Math.min(this.config.pairingTtlSeconds, Math.max(30, requestedTtlSeconds ?? this.config.pairingTtlSeconds));
+    const code = generatePairingCode(12);
+    const codeHmac = await hmacSha256Hex(this.config.hmacSecret, code);
+    const expiresAt = this.nowMs() + ttl * 1000;
+    this.sql.exec(
+      `INSERT INTO pairing_codes (code_hmac, device_id, expires_at_ms, attempts, consumed_at_ms, locked_at_ms)
+       VALUES (?, ?, ?, 0, NULL, NULL)`,
+      codeHmac,
+      deviceId,
+      expiresAt,
+    );
+    this.recordAudit({
+      correlationId,
+      action: "pairing_issue",
+      deviceId,
+      decision: "allow",
+      reasonCode: "issued_60bit",
+    });
+    return { code, expires_in: ttl };
+  }
+
+  async pollPendingCommand(
+    deviceId: string,
+    ticket: string,
+  ): Promise<{ cmd_id: string; tool_name: string; arguments: Record<string, unknown> } | null> {
+    await this.authenticateDevice(deviceId, ticket);
+    const rows = this.sql
+      .exec(
+        `SELECT cmd_id, tool_name, args_json FROM relay_commands
+         WHERE device_id = ? AND status = 'pending'
+         ORDER BY created_at_ms ASC LIMIT 1`,
+        deviceId,
+      )
+      .toArray();
+    if (rows.length === 0) return null;
+    const row = rows[0];
+    this.sql.exec(`UPDATE relay_commands SET status = 'dispatched' WHERE cmd_id = ?`, String(row.cmd_id));
+    return {
+      cmd_id: String(row.cmd_id),
+      tool_name: String(row.tool_name),
+      arguments: JSON.parse(String(row.args_json)) as Record<string, unknown>,
+    };
+  }
+
+  async submitCommandResult(
+    deviceId: string,
+    ticket: string,
+    cmdId: string,
+    outcome: CommandOutcome,
+    correlationId: string,
+  ): Promise<void> {
+    await this.authenticateDevice(deviceId, ticket);
+    const rows = this.sql
+      .exec(`SELECT cmd_id, device_id FROM relay_commands WHERE cmd_id = ?`, cmdId)
+      .toArray();
+    if (rows.length === 0) {
+      throw new HttpError(404, "unknown_command", "Command not found");
+    }
+    if (String(rows[0].device_id) !== deviceId) {
+      this.recordAudit({
+        correlationId,
+        action: "relay_respond",
+        deviceId,
+        decision: "deny",
+        reasonCode: "foreign_device_command_response",
+      });
+      throw new HttpError(403, "foreign_device", "Command does not belong to this device");
+    }
+    this.sql.exec(`DELETE FROM relay_commands WHERE cmd_id = ?`, cmdId);
+
+    const serializedSize = new TextEncoder().encode(JSON.stringify(outcome)).byteLength;
+    const boundedOutcome: CommandOutcome =
+      serializedSize > this.config.maxReadBytes
+        ? { ok: false, error: "Response exceeds maximum allowed read size" }
+        : outcome;
+
+    const waiter = this.waiters.get(cmdId);
+    if (waiter) {
+      this.waiters.delete(cmdId);
+      waiter(boundedOutcome);
+    }
+  }
+
+  async disconnectDevice(deviceId: string, ticket: string, correlationId: string): Promise<void> {
+    const dev = await this.authenticateDevice(deviceId, ticket);
+    const now = this.nowMs();
+    this.sql.exec(`UPDATE devices SET revoked_at_ms = ? WHERE device_id = ?`, now, deviceId);
+    this.sql.exec(`UPDATE oauth_tokens SET revoked_at_ms = ? WHERE device_id = ? AND revoked_at_ms IS NULL`, now, deviceId);
+    const pending = this.sql
+      .exec(`SELECT cmd_id FROM relay_commands WHERE device_id = ?`, deviceId)
+      .toArray();
+    this.sql.exec(`DELETE FROM relay_commands WHERE device_id = ?`, deviceId);
+    for (const row of pending) {
+      const waiter = this.waiters.get(String(row.cmd_id));
+      if (waiter) {
+        this.waiters.delete(String(row.cmd_id));
+        waiter({ ok: false, error: "Device disconnected" });
+      }
+    }
+    this.recordAudit({
+      correlationId,
+      action: "device_disconnect",
+      userId: dev.owner_user_id ? String(dev.owner_user_id) : null,
+      deviceId,
+      decision: "allow",
+      reasonCode: "revoked_device_and_tokens",
+    });
+  }
+
+  // --- OAuth 2.1 + Pairing ---
+
+  registerClient(redirectUris: string[], clientName = "ChatGPT"): { client_id: string; redirect_uris: string[]; client_name: string } {
+    this.ensureSchema();
+    if (!Array.isArray(redirectUris) || redirectUris.length === 0) {
+      throw new HttpError(400, "invalid_client_metadata", "redirect_uris required");
+    }
+    for (const uri of redirectUris) {
+      if (typeof uri !== "string" || (!uri.startsWith("https://") && !uri.startsWith("http://127.0.0.1"))) {
+        throw new HttpError(400, "invalid_redirect_uri", "Invalid redirect_uri");
+      }
+    }
+    const clientId = `dcr_${randomToken(12)}`;
+    this.sql.exec(
+      `INSERT INTO oauth_clients (client_id, redirect_uris_json, client_name, created_at_ms) VALUES (?, ?, ?, ?)`,
+      clientId,
+      JSON.stringify(redirectUris),
+      clientName.slice(0, 64),
+      this.nowMs(),
+    );
+    return { client_id: clientId, redirect_uris: redirectUris, client_name: clientName.slice(0, 64) };
+  }
+
+  private validateClientRedirect(clientId: string, redirectUri: string): void {
+    this.ensureSchema();
+    const rows = this.sql
+      .exec(`SELECT redirect_uris_json FROM oauth_clients WHERE client_id = ?`, clientId)
+      .toArray();
+    if (rows.length === 0) {
+      throw new HttpError(400, "invalid_client", "Unknown client_id");
+    }
+    const uris = JSON.parse(String(rows[0].redirect_uris_json)) as string[];
+    if (!uris.includes(redirectUri)) {
+      throw new HttpError(400, "invalid_redirect_uri", "redirect_uri mismatch");
+    }
+  }
+
+  async authorizeWithPairingCode(
+    input: {
+      client_id: string;
+      redirect_uri: string;
+      code_challenge: string;
+      code_challenge_method: string;
+      pairing_code: string;
+      resource?: string;
+    },
+    correlationId: string,
+  ): Promise<{ code: string; user_id: string; device_id: string }> {
+    this.ensureSchema();
+    this.validateClientRedirect(input.client_id, input.redirect_uri);
+    if (input.code_challenge_method !== "S256" || !input.code_challenge) {
+      throw new HttpError(400, "invalid_request", "PKCE S256 required");
+    }
+
+    const normalized = normalizePairingCode(input.pairing_code);
+    if (normalized.length < 12) {
+      throw new HttpError(400, "invalid_pairing_code", "Invalid pairing code");
+    }
+    const codeHmac = await hmacSha256Hex(this.config.hmacSecret, normalized);
+    const now = this.nowMs();
+
+    const rows = this.sql
+      .exec(
+        `SELECT code_hmac, device_id, expires_at_ms, attempts, consumed_at_ms, locked_at_ms
+         FROM pairing_codes WHERE code_hmac = ?`,
+        codeHmac,
+      )
+      .toArray();
+    if (rows.length === 0) {
+      this.recordAudit({
+        correlationId,
+        action: "pairing_consume",
+        decision: "deny",
+        reasonCode: "unknown_pairing_code",
+      });
+      throw new HttpError(400, "invalid_pairing_code", "Invalid pairing code");
+    }
+    const row = rows[0];
+    const deviceId = String(row.device_id);
+    if (row.locked_at_ms !== null && row.locked_at_ms !== undefined) {
+      this.recordAudit({
+        correlationId,
+        action: "pairing_consume",
+        deviceId,
+        decision: "deny",
+        reasonCode: "pairing_code_locked",
+      });
+      throw new HttpError(400, "pairing_locked", "Pairing code locked");
+    }
+    if (row.consumed_at_ms !== null && row.consumed_at_ms !== undefined) {
+      this.recordAudit({
+        correlationId,
+        action: "pairing_consume",
+        deviceId,
+        decision: "deny",
+        reasonCode: "pairing_code_replay",
+      });
+      throw new HttpError(400, "pairing_used", "Pairing code already used");
+    }
+    if (now > Number(row.expires_at_ms)) {
+      this.recordAudit({
+        correlationId,
+        action: "pairing_consume",
+        deviceId,
+        decision: "deny",
+        reasonCode: "pairing_code_expired",
+      });
+      throw new HttpError(400, "pairing_expired", "Pairing code expired");
+    }
+
+    const devRows = this.sql
+      .exec(`SELECT device_id, owner_user_id, revoked_at_ms FROM devices WHERE device_id = ?`, deviceId)
+      .toArray();
+    if (devRows.length === 0 || (devRows[0].revoked_at_ms !== null && devRows[0].revoked_at_ms !== undefined)) {
+      throw new HttpError(400, "device_unavailable", "Device unavailable or revoked");
+    }
+
+    // Atomic one-time consume
+    this.sql.exec(
+      `UPDATE pairing_codes SET consumed_at_ms = ?, attempts = attempts + 1
+       WHERE code_hmac = ? AND consumed_at_ms IS NULL`,
+      now,
+      codeHmac,
+    );
+
+    const existingOwner = devRows[0].owner_user_id ? String(devRows[0].owner_user_id) : null;
+    const userId = existingOwner ?? `usr_${randomToken(12)}`;
+    if (!existingOwner) {
+      this.sql.exec(`UPDATE devices SET owner_user_id = ? WHERE device_id = ?`, userId, deviceId);
+    }
+
+    const authCode = randomToken(24);
+    const authCodeSha = await sha256Hex(authCode);
+    this.sql.exec(
+      `INSERT INTO oauth_auth_codes (code_sha256, client_id, user_id, device_id, redirect_uri, code_challenge, resource, expires_at_ms, used_at_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      authCodeSha,
+      input.client_id,
+      userId,
+      deviceId,
+      input.redirect_uri,
+      input.code_challenge,
+      input.resource ?? null,
+      now + 120_000,
+    );
+
+    this.recordAudit({
+      correlationId,
+      action: "pairing_consume",
+      userId,
+      deviceId,
+      decision: "allow",
+      reasonCode: "paired_and_auth_code_issued",
+    });
+    return { code: authCode, user_id: userId, device_id: deviceId };
+  }
+
+  async exchangeToken(
+    input: {
+      grant_type: string;
+      code?: string;
+      client_id: string;
+      redirect_uri?: string;
+      code_verifier?: string;
+      refresh_token?: string;
+    },
+    correlationId: string,
+  ): Promise<{ access_token: string; refresh_token: string; token_type: "Bearer"; expires_in: number }> {
+    this.ensureSchema();
+    const now = this.nowMs();
+
+    if (input.grant_type === "authorization_code") {
+      if (!input.code || !input.redirect_uri || !input.code_verifier) {
+        throw new HttpError(400, "invalid_request", "Missing code, redirect_uri, or code_verifier");
+      }
+      const codeSha = await sha256Hex(input.code);
+      const rows = this.sql
+        .exec(
+          `SELECT code_sha256, client_id, user_id, device_id, redirect_uri, code_challenge, expires_at_ms, used_at_ms
+           FROM oauth_auth_codes WHERE code_sha256 = ?`,
+          codeSha,
+        )
+        .toArray();
+      if (rows.length === 0) {
+        throw new HttpError(400, "invalid_grant", "Invalid authorization code");
+      }
+      const row = rows[0];
+      if (row.used_at_ms !== null && row.used_at_ms !== undefined) {
+        throw new HttpError(400, "invalid_grant", "Authorization code already used");
+      }
+      if (now > Number(row.expires_at_ms)) {
+        throw new HttpError(400, "invalid_grant", "Authorization code expired");
+      }
+      if (String(row.client_id) !== input.client_id || String(row.redirect_uri) !== input.redirect_uri) {
+        throw new HttpError(400, "invalid_grant", "client_id or redirect_uri mismatch");
+      }
+      const computedChallenge = await sha256B64Url(input.code_verifier);
+      if (!constantTimeEqual(computedChallenge, String(row.code_challenge))) {
+        throw new HttpError(400, "invalid_grant", "PKCE verification failed");
+      }
+      this.sql.exec(`UPDATE oauth_auth_codes SET used_at_ms = ? WHERE code_sha256 = ?`, now, codeSha);
+
+      const familyId = `fam_${randomToken(10)}`;
+      return await this.issueTokenPair(
+        familyId,
+        String(row.user_id),
+        String(row.device_id),
+        input.client_id,
+        correlationId,
+      );
+    }
+
+    if (input.grant_type === "refresh_token") {
+      if (!input.refresh_token) {
+        throw new HttpError(400, "invalid_request", "Missing refresh_token");
+      }
+      const refSha = await sha256Hex(input.refresh_token);
+      const rows = this.sql
+        .exec(
+          `SELECT token_sha256, token_type, family_id, user_id, device_id, client_id, expires_at_ms, revoked_at_ms
+           FROM oauth_tokens WHERE token_sha256 = ?`,
+          refSha,
+        )
+        .toArray();
+      if (rows.length === 0 || String(rows[0].token_type) !== "refresh") {
+        throw new HttpError(400, "invalid_grant", "Invalid refresh_token");
+      }
+      const row = rows[0];
+      if (row.revoked_at_ms !== null && row.revoked_at_ms !== undefined) {
+        throw new HttpError(400, "invalid_grant", "Refresh token revoked");
+      }
+      if (now > Number(row.expires_at_ms) || String(row.client_id) !== input.client_id) {
+        throw new HttpError(400, "invalid_grant", "Refresh token expired or client mismatch");
+      }
+      // Rotate refresh token
+      this.sql.exec(`UPDATE oauth_tokens SET revoked_at_ms = ? WHERE token_sha256 = ?`, now, refSha);
+      return await this.issueTokenPair(
+        String(row.family_id),
+        String(row.user_id),
+        String(row.device_id),
+        input.client_id,
+        correlationId,
+      );
+    }
+
+    throw new HttpError(400, "unsupported_grant_type", "Unsupported grant_type");
+  }
+
+  private async issueTokenPair(
+    familyId: string,
+    userId: string,
+    deviceId: string,
+    clientId: string,
+    correlationId: string,
+  ): Promise<{ access_token: string; refresh_token: string; token_type: "Bearer"; expires_in: number }> {
+    const devRows = this.sql
+      .exec(`SELECT owner_user_id, revoked_at_ms FROM devices WHERE device_id = ?`, deviceId)
+      .toArray();
+    if (
+      devRows.length === 0 ||
+      (devRows[0].revoked_at_ms !== null && devRows[0].revoked_at_ms !== undefined) ||
+      String(devRows[0].owner_user_id) !== userId
+    ) {
+      throw new HttpError(400, "invalid_grant", "Device revoked or tenant mismatch");
+    }
+
+    const now = this.nowMs();
+    const accessToken = `zf_at_${randomToken(32)}`;
+    const refreshToken = `zf_rt_${randomToken(32)}`;
+    const accessSha = await sha256Hex(accessToken);
+    const refreshSha = await sha256Hex(refreshToken);
+
+    this.sql.exec(
+      `INSERT INTO oauth_tokens (token_sha256, token_type, family_id, user_id, device_id, client_id, expires_at_ms, revoked_at_ms)
+       VALUES (?, 'access', ?, ?, ?, ?, ?, NULL), (?, 'refresh', ?, ?, ?, ?, ?, NULL)`,
+      accessSha,
+      familyId,
+      userId,
+      deviceId,
+      clientId,
+      now + 3600_000,
+      refreshSha,
+      familyId,
+      userId,
+      deviceId,
+      clientId,
+      now + 7 * 86_400_000,
+    );
+
+    this.recordAudit({
+      correlationId,
+      action: "oauth_token_issue",
+      userId,
+      deviceId,
+      decision: "allow",
+      reasonCode: "token_pair_issued",
+    });
+    return { access_token: accessToken, refresh_token: refreshToken, token_type: "Bearer", expires_in: 3600 };
+  }
+
+  async revokeToken(token: string, correlationId: string): Promise<void> {
+    this.ensureSchema();
+    const tokenSha = await sha256Hex(token);
+    const rows = this.sql
+      .exec(`SELECT family_id, user_id, device_id FROM oauth_tokens WHERE token_sha256 = ?`, tokenSha)
+      .toArray();
+    if (rows.length === 0) return;
+    const now = this.nowMs();
+    const row = rows[0];
+    this.sql.exec(
+      `UPDATE oauth_tokens SET revoked_at_ms = ? WHERE family_id = ? AND revoked_at_ms IS NULL`,
+      now,
+      String(row.family_id),
+    );
+    this.recordAudit({
+      correlationId,
+      action: "oauth_revoke",
+      userId: String(row.user_id),
+      deviceId: String(row.device_id),
+      decision: "allow",
+      reasonCode: "token_family_revoked",
+    });
+  }
+
+  async verifyAccessToken(
+    bearerToken: string,
+    correlationId: string,
+  ): Promise<{ user_id: string; device_id: string; client_id: string }> {
+    this.ensureSchema();
+    const tokenSha = await sha256Hex(bearerToken);
+    const rows = this.sql
+      .exec(
+        `SELECT token_type, user_id, device_id, client_id, expires_at_ms, revoked_at_ms
+         FROM oauth_tokens WHERE token_sha256 = ?`,
+        tokenSha,
+      )
+      .toArray();
+    if (rows.length === 0 || String(rows[0].token_type) !== "access") {
+      throw new HttpError(401, "invalid_token", "Invalid access token");
+    }
+    const row = rows[0];
+    if (row.revoked_at_ms !== null && row.revoked_at_ms !== undefined) {
+      throw new HttpError(401, "token_revoked", "Token revoked");
+    }
+    if (this.nowMs() > Number(row.expires_at_ms)) {
+      throw new HttpError(401, "token_expired", "Token expired");
+    }
+
+    const userId = String(row.user_id);
+    const deviceId = String(row.device_id);
+    const devRows = this.sql
+      .exec(`SELECT owner_user_id, revoked_at_ms FROM devices WHERE device_id = ?`, deviceId)
+      .toArray();
+    if (devRows.length === 0 || (devRows[0].revoked_at_ms !== null && devRows[0].revoked_at_ms !== undefined)) {
+      throw new HttpError(401, "device_revoked", "Bound device revoked");
+    }
+    if (String(devRows[0].owner_user_id) !== userId) {
+      this.recordAudit({
+        correlationId,
+        action: "mcp_auth",
+        userId,
+        deviceId,
+        decision: "deny",
+        reasonCode: "cross_tenant_binding_mismatch",
+      });
+      throw new HttpError(403, "tenant_mismatch", "User not bound to target device");
+    }
+    return { user_id: userId, device_id: deviceId, client_id: String(row.client_id) };
+  }
+
+  // --- MCP Streamable HTTP JSON-RPC ---
+
+  async handleMcpRpc(
+    grant: { user_id: string; device_id: string },
+    rpc: Record<string, unknown>,
+    clientIp: string,
+    correlationId: string,
+    dispatchTimeoutMs = 15_000,
+  ): Promise<Record<string, unknown>> {
+    this.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+      action: "mcp_rpc",
+      userId: grant.user_id,
+      deviceId: grant.device_id,
+    });
+    this.checkRateLimit(`user:${grant.user_id}`, this.config.rateLimitUserPerMin, correlationId, {
+      action: "mcp_rpc",
+      userId: grant.user_id,
+      deviceId: grant.device_id,
+    });
+    this.checkRateLimit(`device:${grant.device_id}`, this.config.rateLimitDevicePerMin, correlationId, {
+      action: "mcp_rpc",
+      userId: grant.user_id,
+      deviceId: grant.device_id,
+    });
+
+    const rpcId = rpc.id ?? null;
+    const method = String(rpc.method ?? "");
+
+    if (method === "initialize") {
+      return {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: {
+          protocolVersion: "2025-03-26",
+          capabilities: { tools: {} },
+          serverInfo: { name: "mcp-code-zero-friction-gateway", version: "0.2.0" },
+        },
+      };
+    }
+
+    if (method === "tools/list") {
+      return {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: {
+          tools: [
+            {
+              name: "device_status",
+              description: "Check whether the bound local desktop device is online.",
+              inputSchema: { type: "object", properties: {}, additionalProperties: false },
+            },
+            {
+              name: "list_files",
+              description: "List files in the bound local project (read-only).",
+              inputSchema: {
+                type: "object",
+                properties: { path: { type: "string", default: "." } },
+                additionalProperties: false,
+              },
+            },
+            {
+              name: "read_file",
+              description: "Read a UTF-8 file from the bound local project (read-only).",
+              inputSchema: {
+                type: "object",
+                properties: { path: { type: "string" } },
+                required: ["path"],
+                additionalProperties: false,
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    if (method === "tools/call") {
+      const params = (rpc.params ?? {}) as Record<string, unknown>;
+      const toolName = String(params.name ?? "");
+      const args = (params.arguments ?? {}) as Record<string, unknown>;
+
+      if (!isReadOnlyToolAllowed(toolName)) {
+        this.recordAudit({
+          correlationId,
+          action: "mcp_tool_call",
+          toolName,
+          userId: grant.user_id,
+          deviceId: grant.device_id,
+          decision: "deny",
+          reasonCode: "write_or_unknown_tool_blocked",
+        });
+        return this.mcpToolError(
+          rpcId,
+          "Tool blocked: Gateway is read-only; any future write operation requires explicit local desktop approval.",
+        );
+      }
+
+      if (toolName === "device_status") {
+        const devRows = this.sql
+          .exec(`SELECT label, last_seen_ms, revoked_at_ms FROM devices WHERE device_id = ?`, grant.device_id)
+          .toArray();
+        const active =
+          devRows.length > 0 &&
+          (devRows[0].revoked_at_ms === null || devRows[0].revoked_at_ms === undefined) &&
+          this.nowMs() - Number(devRows[0].last_seen_ms) < 30_000;
+        this.recordAudit({
+          correlationId,
+          action: "mcp_tool_call",
+          toolName: "device_status",
+          userId: grant.user_id,
+          deviceId: grant.device_id,
+          decision: "allow",
+          reasonCode: active ? "device_online" : "device_offline",
+        });
+        return {
+          jsonrpc: "2.0",
+          id: rpcId,
+          result: {
+            content: [{ type: "text", text: JSON.stringify({ connected: active, device_id: grant.device_id }) }],
+            structuredContent: { connected: active, device_id: grant.device_id },
+            isError: false,
+          },
+        };
+      }
+
+      const pathCheck = validateReadOnlyPath(args.path ?? (toolName === "list_files" ? "." : ""));
+      if (!pathCheck.ok) {
+        this.recordAudit({
+          correlationId,
+          action: "mcp_tool_call",
+          toolName,
+          userId: grant.user_id,
+          deviceId: grant.device_id,
+          decision: "deny",
+          reasonCode: pathCheck.reason,
+        });
+        return this.mcpToolError(rpcId, `Rejected unsafe path (${pathCheck.reason})`);
+      }
+
+      const cmdId = `cmd_${randomToken(12)}`;
+      const now = this.nowMs();
+      this.sql.exec(
+        `INSERT INTO relay_commands (cmd_id, device_id, user_id, tool_name, args_json, status, created_at_ms)
+         VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+        cmdId,
+        grant.device_id,
+        grant.user_id,
+        toolName,
+        JSON.stringify({ path: pathCheck.normalized }),
+        now,
+      );
+
+      const outcome = await new Promise<CommandOutcome>((resolve) => {
+        const timer = setTimeout(() => {
+          this.waiters.delete(cmdId);
+          this.sql.exec(`DELETE FROM relay_commands WHERE cmd_id = ?`, cmdId);
+          resolve({ ok: false, error: "Bound desktop device is offline or timed out" });
+        }, dispatchTimeoutMs);
+        this.waiters.set(cmdId, (res) => {
+          clearTimeout(timer);
+          resolve(res);
+        });
+      });
+
+      const decision: AuditDecision = outcome.ok ? "allow" : "error";
+      this.recordAudit({
+        correlationId,
+        action: "mcp_tool_call",
+        toolName,
+        userId: grant.user_id,
+        deviceId: grant.device_id,
+        decision,
+        reasonCode: outcome.ok ? "ok" : "relay_error_or_offline",
+      });
+
+      if (!outcome.ok) {
+        return this.mcpToolError(rpcId, outcome.error ?? "Device offline");
+      }
+      return {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: {
+          content: [{ type: "text", text: JSON.stringify(outcome.result ?? {}) }],
+          structuredContent: outcome.result ?? {},
+          isError: false,
+        },
+      };
+    }
+
+    return {
+      jsonrpc: "2.0",
+      id: rpcId,
+      error: { code: -32601, message: "Method not found" },
+    };
+  }
+
+  private mcpToolError(rpcId: unknown, message: string): Record<string, unknown> {
+    return {
+      jsonrpc: "2.0",
+      id: rpcId,
+      result: {
+        content: [{ type: "text", text: message }],
+        isError: true,
+      },
+    };
+  }
+}
