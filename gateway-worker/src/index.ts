@@ -1,5 +1,5 @@
-import { GatewayHubCore, HttpError, type CommandOutcome } from "./hub_core.ts";
-import { makeCorrelationId, validateOrigin } from "./security.ts";
+import { GatewayHubCore, HttpError, type CommandOutcome, type DispatchedCommand } from "./hub_core.ts";
+import { escapeHtml, makeCorrelationId, validateOrigin } from "./security.ts";
 import { parseGatewayConfig, type Env } from "./types.ts";
 
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -11,6 +11,79 @@ function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string,
       ...extraHeaders,
     },
   });
+}
+
+function htmlResponse(html: string, status = 200): Response {
+  return new Response(html, {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Frame-Options": "DENY",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'",
+    },
+  });
+}
+
+function renderAuthorizeHtml(opts: {
+  actionUrl: string;
+  txId: string;
+  csrfToken: string;
+  clientName: string;
+  scope: string;
+  errorMessage?: string;
+}): string {
+  const errBlock = opts.errorMessage
+    ? `<div class="error" role="alert">${escapeHtml(opts.errorMessage)}</div>`
+    : "";
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Connect MCP Code</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f1115; color: #f1f5f9; margin: 0; padding: 24px; }
+    .card { max-width: 440px; margin: 40px auto; background: #181b22; border: 1px solid #2b3140; border-radius: 12px; padding: 24px; }
+    h1 { font-size: 20px; margin: 0 0 8px; }
+    p, li { font-size: 14px; color: #cbd5e1; line-height: 1.5; }
+    label { display: block; font-size: 13px; margin: 16px 0 6px; font-weight: 600; }
+    input[type=text] { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 8px; border: 1px solid #3b4254; background: #0d1016; color: #fff; font-family: monospace; font-size: 16px; letter-spacing: 1px; }
+    .consent { display: flex; gap: 8px; align-items: flex-start; margin: 16px 0; font-size: 13px; color: #e2e8f0; }
+    .actions { display: flex; gap: 10px; margin-top: 20px; }
+    button { padding: 10px 16px; border-radius: 8px; border: 0; font-weight: 600; cursor: pointer; }
+    .primary { background: #2563eb; color: #fff; flex: 1; }
+    .secondary { background: #2b3140; color: #e2e8f0; }
+    .error { background: #7f1d1d; border: 1px solid #ef4444; color: #fee2e2; padding: 10px; border-radius: 8px; font-size: 13px; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Pair MCP Code with ${escapeHtml(opts.clientName)}</h1>
+    <p>Enter the one-time pairing code displayed in your local MCP Code desktop app.</p>
+    <ul>
+      <li><strong>Scope:</strong> <code>${escapeHtml(opts.scope)}</code> (read-only)</li>
+      <li><strong>Writes / edits:</strong> disabled; future writes require explicit local desktop approval</li>
+    </ul>
+    ${errBlock}
+    <form method="post" action="${escapeHtml(opts.actionUrl)}">
+      <input type="hidden" name="tx_id" value="${escapeHtml(opts.txId)}" />
+      <input type="hidden" name="csrf_token" value="${escapeHtml(opts.csrfToken)}" />
+      <label for="pairing_code">One-time pairing code (12 chars)</label>
+      <input id="pairing_code" name="pairing_code" type="text" autocomplete="one-time-code" required placeholder="XXXX-XXXX-XXXX" />
+      <label class="consent">
+        <input type="checkbox" name="consent" value="yes" required />
+        <span>I authorize this connection to read only my selected project folder while my desktop relay is connected.</span>
+      </label>
+      <div class="actions">
+        <button class="primary" type="submit" name="decision" value="approve">Authorize Read-Only Access</button>
+        <button class="secondary" type="submit" name="decision" value="deny" formnovalidate>Cancel</button>
+      </div>
+    </form>
+  </main>
+</body>
+</html>`;
 }
 
 async function readBoundedJson(request: Request, maxBodyBytes: number): Promise<Record<string, unknown>> {
@@ -39,16 +112,97 @@ async function readBoundedJson(request: Request, maxBodyBytes: number): Promise<
 
 export class GatewayHubDO implements DurableObject {
   private readonly ctx: DurableObjectState;
-  private readonly core: GatewayHubCore;
+  private readonly env: Env;
+  private readonly core: GatewayHubCore | null = null;
+  private readonly configError: string | null = null;
   private readonly config;
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx;
-    this.config = parseGatewayConfig(env);
-    this.core = new GatewayHubCore(this.ctx.storage.sql, this.config);
-    void this.ctx.blockConcurrencyWhile(async () => {
-      this.core.ensureSchema();
-    });
+    this.env = env;
+    try {
+      this.config = parseGatewayConfig(env);
+      this.core = new GatewayHubCore(
+        this.ctx.storage.sql,
+        this.config,
+        () => Date.now(),
+        (deviceId, cmd) => this.pushOverHibernatedWebSocket(deviceId, cmd),
+      );
+      void this.ctx.blockConcurrencyWhile(async () => {
+        this.core?.ensureSchema();
+      });
+    } catch (err) {
+      this.config = null;
+      this.configError = err instanceof Error ? err.message : "gateway_misconfigured";
+    }
+  }
+
+  private pushOverHibernatedWebSocket(deviceId: string, cmd: DispatchedCommand): boolean {
+    if (typeof this.ctx.getWebSockets !== "function") return false;
+    const sockets = this.ctx.getWebSockets(deviceId);
+    if (!sockets || sockets.length === 0) return false;
+    const payload = JSON.stringify({ type: "command", command: cmd });
+    let delivered = false;
+    for (const ws of sockets) {
+      try {
+        ws.send(payload);
+        delivered = true;
+      } catch {
+        // Ignore stale closed socket; relay_commands remains for fallback poll.
+      }
+    }
+    return delivered;
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    if (!this.core || !this.config) return;
+    const raw = typeof message === "string" ? message : new TextDecoder().decode(message);
+    if (new TextEncoder().encode(raw).byteLength > this.config.maxReadBytes) {
+      ws.close(1009, "Message exceeds MAX_READ_BYTES");
+      return;
+    }
+    const tags = typeof this.ctx.getTags === "function" ? this.ctx.getTags(ws) : [];
+    const deviceId = tags[0];
+    if (!deviceId) {
+      ws.close(1008, "Missing device tag");
+      return;
+    }
+    try {
+      const msg = JSON.parse(raw) as Record<string, unknown>;
+      if (msg.type === "ping") {
+        ws.send(JSON.stringify({ type: "pong" }));
+        return;
+      }
+      if (msg.type === "response") {
+        const attachment = (ws.deserializeAttachment?.() ?? {}) as { ticket?: string };
+        const ticket = String(attachment.ticket ?? msg.relay_ticket ?? "");
+        await this.core.submitCommandResult(
+          deviceId,
+          ticket,
+          String(msg.cmd_id ?? ""),
+          msg.outcome as CommandOutcome,
+          makeCorrelationId(),
+        );
+      }
+    } catch {
+      ws.send(JSON.stringify({ type: "error", code: "invalid_ws_message" }));
+    }
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    try {
+      ws.close(1000, "closed");
+    } catch {
+      // Already closed.
+    }
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    try {
+      ws.close(1011, "error");
+    } catch {
+      // Already closed.
+    }
   }
 
   async fetch(request: Request): Promise<Response> {
@@ -58,9 +212,22 @@ export class GatewayHubDO implements DurableObject {
     const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
     const baseUrl = `${url.protocol}//${url.host}`;
 
+    if (!this.core || !this.config) {
+      return jsonResponse(
+        { error: "gateway_misconfigured", message: this.configError ?? "Missing configuration" },
+        500,
+        { "X-Correlation-Id": correlationId },
+      );
+    }
+
     try {
       if (path === "/healthz" && request.method === "GET") {
-        return jsonResponse({ ok: true, mode: "readonly_files", runtime: "cloudflare_workers_free" });
+        return jsonResponse({
+          ok: true,
+          mode: this.env.GATEWAY_MODE ?? "readonly_files",
+          runtime: "cloudflare_workers_free",
+          hibernation: true,
+        });
       }
 
       if (
@@ -76,9 +243,14 @@ export class GatewayHubDO implements DurableObject {
         });
       }
 
-      if (path === "/.well-known/oauth-authorization-server" && request.method === "GET") {
+      if (
+        (path === "/.well-known/oauth-authorization-server" ||
+          path === "/.well-known/openid-configuration") &&
+        request.method === "GET"
+      ) {
         return jsonResponse({
           issuer: baseUrl,
+          authorization_response_iss_parameter_supported: true,
           authorization_endpoint: `${baseUrl}/oauth/authorize`,
           token_endpoint: `${baseUrl}/oauth/token`,
           registration_endpoint: `${baseUrl}/oauth/register`,
@@ -87,6 +259,7 @@ export class GatewayHubDO implements DurableObject {
           grant_types_supported: ["authorization_code", "refresh_token"],
           code_challenge_methods_supported: ["S256"],
           token_endpoint_auth_methods_supported: ["none"],
+          scopes_supported: ["mcp:read"],
         });
       }
 
@@ -102,30 +275,86 @@ export class GatewayHubDO implements DurableObject {
         return jsonResponse(created, 201);
       }
 
+      if (path === "/oauth/authorize" && request.method === "GET") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "oauth_authorize_get",
+        });
+        const qp = url.searchParams;
+        const tx = this.core.startAuthorizeTransaction({
+          client_id: qp.get("client_id") ?? "",
+          redirect_uri: qp.get("redirect_uri") ?? "",
+          response_type: qp.get("response_type") ?? "",
+          code_challenge: qp.get("code_challenge") ?? "",
+          code_challenge_method: qp.get("code_challenge_method") ?? "",
+          scope: qp.get("scope") ?? undefined,
+          state: qp.get("state") ?? undefined,
+          resource: qp.get("resource") ?? undefined,
+        });
+        return htmlResponse(
+          renderAuthorizeHtml({
+            actionUrl: `${baseUrl}/oauth/authorize`,
+            txId: tx.tx_id,
+            csrfToken: tx.csrf_token,
+            clientName: tx.client_name,
+            scope: tx.scope,
+          }),
+        );
+      }
+
       if (path === "/oauth/authorize" && request.method === "POST") {
         this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
           action: "oauth_authorize",
         });
         const form = await request.formData();
-        const result = await this.core.authorizeWithPairingCode(
-          {
+        const txId = form.get("tx_id") ? String(form.get("tx_id")) : "";
+        let authParams: {
+          client_id: string;
+          redirect_uri: string;
+          code_challenge: string;
+          code_challenge_method: string;
+          resource?: string;
+          state?: string;
+        };
+        if (txId) {
+          authParams = this.core.consumeAuthorizeTransaction(txId, String(form.get("csrf_token") ?? ""));
+          const decision = String(form.get("decision") ?? "approve");
+          if (decision === "deny" || String(form.get("consent") ?? "") !== "yes") {
+            const denyUrl = new URL(authParams.redirect_uri);
+            denyUrl.searchParams.set("error", "access_denied");
+            denyUrl.searchParams.set("iss", baseUrl);
+            if (authParams.state) denyUrl.searchParams.set("state", authParams.state);
+            return Response.redirect(denyUrl.toString(), 302);
+          }
+        } else {
+          authParams = {
             client_id: String(form.get("client_id") ?? ""),
             redirect_uri: String(form.get("redirect_uri") ?? ""),
             code_challenge: String(form.get("code_challenge") ?? ""),
             code_challenge_method: String(form.get("code_challenge_method") ?? ""),
-            pairing_code: String(form.get("pairing_code") ?? ""),
             resource: form.get("resource") ? String(form.get("resource")) : undefined,
+            state: form.get("state") ? String(form.get("state")) : undefined,
+          };
+        }
+
+        const result = await this.core.authorizeWithPairingCode(
+          {
+            ...authParams,
+            pairing_code: String(form.get("pairing_code") ?? ""),
           },
           correlationId,
+          clientIp,
         );
-        const redirect = new URL(String(form.get("redirect_uri")));
+        const redirect = new URL(authParams.redirect_uri);
         redirect.searchParams.set("code", result.code);
         redirect.searchParams.set("iss", baseUrl);
-        if (form.get("state")) redirect.searchParams.set("state", String(form.get("state")));
+        if (authParams.state) redirect.searchParams.set("state", authParams.state);
         return Response.redirect(redirect.toString(), 302);
       }
 
       if (path === "/oauth/token" && request.method === "POST") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "oauth_token",
+        });
         const form = await request.formData();
         const tok = await this.core.exchangeToken(
           {
@@ -138,7 +367,7 @@ export class GatewayHubDO implements DurableObject {
           },
           correlationId,
         );
-        return jsonResponse(tok, 200);
+        return jsonResponse(tok, 200, { Pragma: "no-cache" });
       }
 
       if (path === "/oauth/revoke" && request.method === "POST") {
@@ -151,11 +380,17 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/relay/challenge" && request.method === "POST") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "relay_challenge",
+        });
         const body = await readBoundedJson(request, this.config.maxBodyBytes);
         return jsonResponse(this.core.createChallenge(String(body.device_id ?? "")), 200);
       }
 
       if (path === "/relay/register" && request.method === "POST") {
+        this.core.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
+          action: "relay_register",
+        });
         const body = await readBoundedJson(request, this.config.maxBodyBytes);
         const res = await this.core.registerDevice(
           {
@@ -168,6 +403,20 @@ export class GatewayHubDO implements DurableObject {
           correlationId,
         );
         return jsonResponse(res, 200);
+      }
+
+      if (path === "/relay/ws" && request.method === "GET") {
+        if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") {
+          throw new HttpError(426, "upgrade_required", "WebSocket upgrade required");
+        }
+        const deviceId = request.headers.get("x-device-id") ?? "";
+        const ticket = request.headers.get("x-relay-ticket") ?? "";
+        await this.core.authenticateDevice(deviceId, ticket);
+        const pair = new WebSocketPair();
+        const [client, server] = Object.values(pair);
+        server.serializeAttachment?.({ ticket });
+        this.ctx.acceptWebSocket(server, [deviceId]);
+        return new Response(null, { status: 101, webSocket: client });
       }
 
       if (path === "/relay/pairing-code" && request.method === "POST") {
@@ -220,6 +469,9 @@ export class GatewayHubDO implements DurableObject {
         const grant = await this.core.verifyAccessToken(auth.slice(7).trim(), correlationId);
         const rpc = await readBoundedJson(request, this.config.maxBodyBytes);
         const reply = await this.core.handleMcpRpc(grant, rpc, clientIp, correlationId);
+        if (reply === null) {
+          return new Response(null, { status: 202, headers: { "X-Correlation-Id": correlationId } });
+        }
         return jsonResponse(reply, 200, { "X-Correlation-Id": correlationId });
       }
 
@@ -240,6 +492,17 @@ export class GatewayHubDO implements DurableObject {
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
+    if (env.EDGE_IP_LIMITER) {
+      const clientIp = request.headers.get("cf-connecting-ip") || "unknown";
+      const { success } = await env.EDGE_IP_LIMITER.limit({ key: `ip:${clientIp}` });
+      if (!success) {
+        return jsonResponse(
+          { error: "rate_limit_exceeded", message: "Edge IP rate limit exceeded" },
+          429,
+          { "Retry-After": "60" },
+        );
+      }
+    }
     const id = env.GATEWAY_DO.idFromName("global-hub-v1");
     const stub = env.GATEWAY_DO.get(id);
     return stub.fetch(request);

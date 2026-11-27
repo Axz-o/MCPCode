@@ -5,8 +5,19 @@
   "compatibility_date": "2026-01-01",
   "workers_dev": true,
   "observability": {
-    "enabled": false
+    "enabled": true,
+    "head_sampling_rate": 0.1
   },
+  "ratelimits": [
+    {
+      "name": "EDGE_IP_LIMITER",
+      "namespace_id": "1001",
+      "simple": {
+        "limit": 60,
+        "period": 60
+      }
+    }
+  ],
   "durable_objects": {
     "bindings": [
       {
@@ -24,13 +35,18 @@
   "vars": {
     "ENVIRONMENT": "production",
     "GATEWAY_MODE": "readonly_files",
+    "ALLOW_LOOPBACK_REDIRECTS": "false",
     "PAIRING_TTL_SECONDS": "300",
     "PAIRING_MAX_ATTEMPTS": "5",
+    "RELAY_TICKET_TTL_SECONDS": "3600",
     "MAX_BODY_BYTES": "65536",
     "MAX_READ_BYTES": "262144",
     "RATE_LIMIT_IP_PER_MIN": "60",
     "RATE_LIMIT_USER_PER_MIN": "30",
     "RATE_LIMIT_DEVICE_PER_MIN": "30",
+    "MAX_CONCURRENT_PER_USER": "2",
+    "MAX_CONCURRENT_PER_DEVICE": "2",
+    "COMMAND_TIMEOUT_MS": "15000",
     "AUDIT_RETENTION_ROWS": "5000",
     "ALLOWED_ORIGINS": "https://chatgpt.com,https://chat.openai.com,https://platform.openai.com"
   }

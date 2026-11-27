@@ -19,13 +19,48 @@ export function validateOrigin(originHeader: string | null, allowedOrigins: stri
   return allowedOrigins.includes(originHeader.trim());
 }
 
-export function validateReadOnlyPath(rawPath: unknown): { ok: true; normalized: string } | { ok: false; reason: string } {
+export function isAllowedRedirectUri(uri: string, allowLoopback: boolean): boolean {
+  if (!uri || /\s/.test(uri)) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (parsed.hash) return false;
+  if (parsed.protocol === "https:" && parsed.hostname === "chatgpt.com") {
+    if (parsed.pathname === "/connector_platform_oauth_redirect") return true;
+    if (parsed.pathname.startsWith("/connector/oauth/") && parsed.pathname.length > "/connector/oauth/".length) {
+      return true;
+    }
+    return false;
+  }
+  if (parsed.protocol === "https:" && parsed.hostname === "platform.openai.com") {
+    return parsed.pathname.length > 1;
+  }
+  if (
+    allowLoopback &&
+    parsed.protocol === "http:" &&
+    (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost") &&
+    parsed.port !== ""
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function validateReadOnlyPath(
+  rawPath: unknown,
+): { ok: true; normalized: string } | { ok: false; reason: string } {
   if (typeof rawPath !== "string") {
     return { ok: false, reason: "invalid_path_type" };
   }
   const trimmed = rawPath.trim();
   if (!trimmed || trimmed === ".") {
     return { ok: true, normalized: "." };
+  }
+  if (trimmed.length > 512) {
+    return { ok: false, reason: "path_too_long" };
   }
   if (trimmed.includes("\0") || trimmed.includes("\\") || trimmed.startsWith("/") || /^[a-zA-Z]:/.test(trimmed)) {
     return { ok: false, reason: "path_traversal_or_absolute" };
@@ -52,6 +87,46 @@ export function isReadOnlyToolAllowed(toolName: string): boolean {
   return toolName === "device_status" || toolName === "list_files" || toolName === "read_file";
 }
 
+export function sanitizeToolArguments(
+  toolName: string,
+  args: Record<string, unknown>,
+): { ok: true; cleanArgs: Record<string, unknown> } | { ok: false; reason: string } {
+  const keys = Object.keys(args);
+  if (toolName === "device_status") {
+    if (keys.length > 0) return { ok: false, reason: "unexpected_tool_arguments" };
+    return { ok: true, cleanArgs: {} };
+  }
+
+  if (toolName === "list_files") {
+    const allowed = new Set(["path", "offset", "limit"]);
+    if (keys.some((k) => !allowed.has(k))) {
+      return { ok: false, reason: "unexpected_tool_arguments" };
+    }
+    const pathCheck = validateReadOnlyPath(args.path ?? ".");
+    if (!pathCheck.ok) return pathCheck;
+    const offset = Number.isInteger(args.offset) ? Math.max(0, Number(args.offset)) : 0;
+    const limit = Number.isInteger(args.limit) ? Math.min(100, Math.max(1, Number(args.limit))) : 50;
+    return { ok: true, cleanArgs: { path: pathCheck.normalized, offset, limit } };
+  }
+
+  if (toolName === "read_file") {
+    const allowed = new Set(["path", "start_line", "max_lines"]);
+    if (keys.some((k) => !allowed.has(k))) {
+      return { ok: false, reason: "unexpected_tool_arguments" };
+    }
+    if (typeof args.path !== "string" || args.path.trim() === "") {
+      return { ok: false, reason: "missing_path" };
+    }
+    const pathCheck = validateReadOnlyPath(args.path);
+    if (!pathCheck.ok) return pathCheck;
+    const startLine = Number.isInteger(args.start_line) ? Math.max(1, Number(args.start_line)) : 1;
+    const maxLines = Number.isInteger(args.max_lines) ? Math.min(200, Math.max(1, Number(args.max_lines))) : 120;
+    return { ok: true, cleanArgs: { path: pathCheck.normalized, start_line: startLine, max_lines: maxLines } };
+  }
+
+  return { ok: false, reason: "unknown_tool" };
+}
+
 export function makeCorrelationId(): string {
   const bytes = new Uint8Array(8);
   crypto.getRandomValues(bytes);
@@ -60,4 +135,13 @@ export function makeCorrelationId(): string {
     hex += bytes[i].toString(16).padStart(2, "0");
   }
   return `corr_${hex}`;
+}
+
+export function escapeHtml(input: string): string {
+  return input
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }

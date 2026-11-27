@@ -8,7 +8,7 @@ import {
   sha256Hex,
   verifyEd25519Signature,
 } from "./crypto.ts";
-import { isReadOnlyToolAllowed, validateReadOnlyPath } from "./security.ts";
+import { isAllowedRedirectUri, isReadOnlyToolAllowed, sanitizeToolArguments } from "./security.ts";
 import type { AuditDecision, AuditEntryInput, AuditRecord, GatewayConfig, SqlStorageLike } from "./types.ts";
 
 export class HttpError extends Error {
@@ -28,17 +28,30 @@ export interface CommandOutcome {
   error?: string;
 }
 
+export interface DispatchedCommand {
+  cmd_id: string;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+}
+
 export class GatewayHubCore {
   private schemaReady = false;
   private readonly waiters = new Map<string, (outcome: CommandOutcome) => void>();
   private readonly sql: SqlStorageLike;
   private readonly config: GatewayConfig;
   private readonly nowMs: () => number;
+  private readonly onCommandEnqueued?: (deviceId: string, cmd: DispatchedCommand) => boolean;
 
-  constructor(sql: SqlStorageLike, config: GatewayConfig, nowMs: () => number = () => Date.now()) {
+  constructor(
+    sql: SqlStorageLike,
+    config: GatewayConfig,
+    nowMs: () => number = () => Date.now(),
+    onCommandEnqueued?: (deviceId: string, cmd: DispatchedCommand) => boolean,
+  ) {
     this.sql = sql;
     this.config = config;
     this.nowMs = nowMs;
+    this.onCommandEnqueued = onCommandEnqueued;
   }
 
   ensureSchema(): void {
@@ -51,6 +64,7 @@ export class GatewayHubCore {
         owner_user_id TEXT,
         session_gen INTEGER NOT NULL DEFAULT 1,
         ticket_sha256 TEXT NOT NULL,
+        ticket_expires_at_ms INTEGER NOT NULL DEFAULT 0,
         last_seen_ms INTEGER NOT NULL,
         revoked_at_ms INTEGER
       );
@@ -67,11 +81,29 @@ export class GatewayHubCore {
         consumed_at_ms INTEGER,
         locked_at_ms INTEGER
       );
+      CREATE TABLE IF NOT EXISTS pairing_failures (
+        bucket_key TEXT PRIMARY KEY,
+        failures INTEGER NOT NULL,
+        window_start_ms INTEGER NOT NULL,
+        locked_until_ms INTEGER
+      );
       CREATE TABLE IF NOT EXISTS oauth_clients (
         client_id TEXT PRIMARY KEY,
         redirect_uris_json TEXT NOT NULL,
         client_name TEXT NOT NULL,
         created_at_ms INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS oauth_transactions (
+        tx_id TEXT PRIMARY KEY,
+        csrf_token TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        redirect_uri TEXT NOT NULL,
+        code_challenge TEXT NOT NULL,
+        resource TEXT,
+        scope TEXT NOT NULL,
+        state TEXT,
+        expires_at_ms INTEGER NOT NULL,
+        consumed_at_ms INTEGER
       );
       CREATE TABLE IF NOT EXISTS oauth_auth_codes (
         code_sha256 TEXT PRIMARY KEY,
@@ -108,6 +140,7 @@ export class GatewayHubCore {
         user_id TEXT,
         device_id TEXT,
         decision TEXT NOT NULL,
+        http_status INTEGER NOT NULL DEFAULT 200,
         reason_code TEXT NOT NULL
       );
       CREATE TABLE IF NOT EXISTS relay_commands (
@@ -123,12 +156,20 @@ export class GatewayHubCore {
     this.schemaReady = true;
   }
 
+  private pruneExpiredState(now: number): void {
+    this.sql.exec(`DELETE FROM relay_challenges WHERE expires_at_ms < ?`, now);
+    this.sql.exec(`DELETE FROM oauth_transactions WHERE expires_at_ms < ?`, now - 60_000);
+    this.sql.exec(`DELETE FROM oauth_auth_codes WHERE expires_at_ms < ?`, now - 60_000);
+    this.sql.exec(`DELETE FROM pairing_codes WHERE expires_at_ms < ?`, now - 300_000);
+    this.sql.exec(`DELETE FROM rate_limits WHERE window_start_ms < ?`, now - 120_000);
+  }
+
   recordAudit(entry: AuditEntryInput): void {
     this.ensureSchema();
     const now = this.nowMs();
     this.sql.exec(
-      `INSERT INTO audit_log (ts_ms, correlation_id, action, tool_name, user_id, device_id, decision, reason_code)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_log (ts_ms, correlation_id, action, tool_name, user_id, device_id, decision, http_status, reason_code)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       now,
       entry.correlationId,
       entry.action,
@@ -136,6 +177,7 @@ export class GatewayHubCore {
       entry.userId ?? null,
       entry.deviceId ?? null,
       entry.decision,
+      entry.httpStatus,
       entry.reasonCode,
     );
     this.sql.exec(
@@ -148,7 +190,7 @@ export class GatewayHubCore {
     this.ensureSchema();
     const rows = this.sql
       .exec(
-        `SELECT id, ts_ms, correlation_id, action, tool_name, user_id, device_id, decision, reason_code
+        `SELECT id, ts_ms, correlation_id, action, tool_name, user_id, device_id, decision, http_status, reason_code
          FROM audit_log ORDER BY id DESC LIMIT ?`,
         limit,
       )
@@ -195,11 +237,59 @@ export class GatewayHubCore {
         userId: meta.userId,
         deviceId: meta.deviceId,
         decision: "rate_limit",
+        httpStatus: 429,
         reasonCode: `rate_limit_${bucketKey.split(":")[0]}`,
       });
       throw new HttpError(429, "rate_limit_exceeded", "Rate limit exceeded");
     }
     this.sql.exec(`UPDATE rate_limits SET count = count + 1 WHERE bucket_key = ?`, bucketKey);
+  }
+
+  private assertConcurrencyWithinLimit(
+    userId: string,
+    deviceId: string,
+    toolName: string,
+    correlationId: string,
+  ): void {
+    const now = this.nowMs();
+    const staleCutoff = now - this.config.commandTimeoutMs - 1000;
+    this.sql.exec(`DELETE FROM relay_commands WHERE created_at_ms < ?`, staleCutoff);
+
+    const userRows = this.sql
+      .exec(`SELECT COUNT(*) AS cnt FROM relay_commands WHERE user_id = ?`, userId)
+      .toArray();
+    const userCount = Number(userRows[0]?.cnt ?? 0);
+    if (userCount >= this.config.maxConcurrentPerUser) {
+      this.recordAudit({
+        correlationId,
+        action: "mcp_tool_call",
+        toolName,
+        userId,
+        deviceId,
+        decision: "rate_limit",
+        httpStatus: 429,
+        reasonCode: "concurrency_limit_user",
+      });
+      throw new HttpError(429, "concurrency_limit_exceeded", "User concurrency limit exceeded");
+    }
+
+    const devRows = this.sql
+      .exec(`SELECT COUNT(*) AS cnt FROM relay_commands WHERE device_id = ?`, deviceId)
+      .toArray();
+    const devCount = Number(devRows[0]?.cnt ?? 0);
+    if (devCount >= this.config.maxConcurrentPerDevice) {
+      this.recordAudit({
+        correlationId,
+        action: "mcp_tool_call",
+        toolName,
+        userId,
+        deviceId,
+        decision: "rate_limit",
+        httpStatus: 429,
+        reasonCode: "concurrency_limit_device",
+      });
+      throw new HttpError(429, "concurrency_limit_exceeded", "Device concurrency limit exceeded");
+    }
   }
 
   // --- Relay endpoints ---
@@ -209,8 +299,10 @@ export class GatewayHubCore {
     if (!deviceId || deviceId.length > 128) {
       throw new HttpError(400, "invalid_device_id", "Invalid device_id");
     }
+    const now = this.nowMs();
+    this.pruneExpiredState(now);
     const nonce = randomToken(24);
-    const expiresAt = this.nowMs() + 120_000;
+    const expiresAt = now + 120_000;
     this.sql.exec(
       `INSERT INTO relay_challenges (device_id, nonce, expires_at_ms) VALUES (?, ?, ?)
        ON CONFLICT(device_id) DO UPDATE SET nonce = excluded.nonce, expires_at_ms = excluded.expires_at_ms`,
@@ -230,7 +322,7 @@ export class GatewayHubCore {
       label?: string;
     },
     correlationId: string,
-  ): Promise<{ device_id: string; relay_ticket: string; session_gen: number }> {
+  ): Promise<{ device_id: string; relay_ticket: string; session_gen: number; expires_in: number }> {
     this.ensureSchema();
     const now = this.nowMs();
     const chRows = this.sql
@@ -253,6 +345,7 @@ export class GatewayHubCore {
         action: "relay_register",
         deviceId: input.device_id,
         decision: "deny",
+        httpStatus: 403,
         reasonCode: "invalid_ed25519_signature",
       });
       throw new HttpError(403, "invalid_signature", "Invalid device signature");
@@ -267,23 +360,26 @@ export class GatewayHubCore {
         action: "relay_register",
         deviceId: input.device_id,
         decision: "deny",
+        httpStatus: 403,
         reasonCode: "device_key_mismatch",
       });
       throw new HttpError(403, "device_key_mismatch", "Device public key mismatch");
     }
 
-    const ticket = randomToken(32);
+    const ticket = `zf_rtk_${randomToken(32)}`;
     const ticketSha = await sha256Hex(ticket);
+    const ticketExpiresAt = now + this.config.relayTicketTtlSeconds * 1000;
     const nextGen = existing.length > 0 ? Number(existing[0].session_gen) + 1 : 1;
     const label = (input.label ?? "Desktop Device").slice(0, 48);
 
     this.sql.exec(
-      `INSERT INTO devices (device_id, public_key_b64, label, owner_user_id, session_gen, ticket_sha256, last_seen_ms, revoked_at_ms)
-       VALUES (?, ?, ?, NULL, ?, ?, ?, NULL)
+      `INSERT INTO devices (device_id, public_key_b64, label, owner_user_id, session_gen, ticket_sha256, ticket_expires_at_ms, last_seen_ms, revoked_at_ms)
+       VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL)
        ON CONFLICT(device_id) DO UPDATE SET
          label = excluded.label,
          session_gen = excluded.session_gen,
          ticket_sha256 = excluded.ticket_sha256,
+         ticket_expires_at_ms = excluded.ticket_expires_at_ms,
          last_seen_ms = excluded.last_seen_ms,
          revoked_at_ms = NULL`,
       input.device_id,
@@ -291,6 +387,7 @@ export class GatewayHubCore {
       label,
       nextGen,
       ticketSha,
+      ticketExpiresAt,
       now,
     );
 
@@ -299,16 +396,25 @@ export class GatewayHubCore {
       action: "relay_register",
       deviceId: input.device_id,
       decision: "allow",
+      httpStatus: 200,
       reasonCode: "registered",
     });
-    return { device_id: input.device_id, relay_ticket: ticket, session_gen: nextGen };
+    return {
+      device_id: input.device_id,
+      relay_ticket: ticket,
+      session_gen: nextGen,
+      expires_in: this.config.relayTicketTtlSeconds,
+    };
   }
 
-  private async authenticateDevice(deviceId: string, ticket: string): Promise<Record<string, unknown>> {
+  async authenticateDevice(deviceId: string, ticket: string): Promise<Record<string, unknown>> {
     this.ensureSchema();
+    if (!deviceId || !ticket) {
+      throw new HttpError(401, "invalid_ticket", "Missing device credentials");
+    }
     const rows = this.sql
       .exec(
-        `SELECT device_id, owner_user_id, session_gen, ticket_sha256, last_seen_ms, revoked_at_ms
+        `SELECT device_id, owner_user_id, session_gen, ticket_sha256, ticket_expires_at_ms, last_seen_ms, revoked_at_ms
          FROM devices WHERE device_id = ?`,
         deviceId,
       )
@@ -320,11 +426,15 @@ export class GatewayHubCore {
     if (dev.revoked_at_ms !== null && dev.revoked_at_ms !== undefined) {
       throw new HttpError(401, "device_revoked", "Device revoked");
     }
+    const now = this.nowMs();
+    if (now > Number(dev.ticket_expires_at_ms)) {
+      throw new HttpError(401, "ticket_expired", "Relay ticket expired");
+    }
     const presentedSha = await sha256Hex(ticket);
     if (!constantTimeEqual(String(dev.ticket_sha256), presentedSha)) {
       throw new HttpError(401, "invalid_ticket", "Invalid device ticket");
     }
-    this.sql.exec(`UPDATE devices SET last_seen_ms = ? WHERE device_id = ?`, this.nowMs(), deviceId);
+    this.sql.exec(`UPDATE devices SET last_seen_ms = ? WHERE device_id = ?`, now, deviceId);
     return dev;
   }
 
@@ -335,10 +445,18 @@ export class GatewayHubCore {
     correlationId: string,
   ): Promise<{ code: string; expires_in: number }> {
     await this.authenticateDevice(deviceId, ticket);
+    const now = this.nowMs();
+    this.pruneExpiredState(now);
     const ttl = Math.min(this.config.pairingTtlSeconds, Math.max(30, requestedTtlSeconds ?? this.config.pairingTtlSeconds));
     const code = generatePairingCode(12);
     const codeHmac = await hmacSha256Hex(this.config.hmacSecret, code);
-    const expiresAt = this.nowMs() + ttl * 1000;
+    const expiresAt = now + ttl * 1000;
+    // Invalidate any prior unconsumed pairing codes for this device to avoid dangling active codes.
+    this.sql.exec(
+      `UPDATE pairing_codes SET locked_at_ms = ? WHERE device_id = ? AND consumed_at_ms IS NULL AND locked_at_ms IS NULL`,
+      now,
+      deviceId,
+    );
     this.sql.exec(
       `INSERT INTO pairing_codes (code_hmac, device_id, expires_at_ms, attempts, consumed_at_ms, locked_at_ms)
        VALUES (?, ?, ?, 0, NULL, NULL)`,
@@ -351,27 +469,29 @@ export class GatewayHubCore {
       action: "pairing_issue",
       deviceId,
       decision: "allow",
+      httpStatus: 200,
       reasonCode: "issued_60bit",
     });
     return { code, expires_in: ttl };
   }
 
-  async pollPendingCommand(
-    deviceId: string,
-    ticket: string,
-  ): Promise<{ cmd_id: string; tool_name: string; arguments: Record<string, unknown> } | null> {
+  async pollPendingCommand(deviceId: string, ticket: string): Promise<DispatchedCommand | null> {
     await this.authenticateDevice(deviceId, ticket);
     const rows = this.sql
       .exec(
-        `SELECT cmd_id, tool_name, args_json FROM relay_commands
-         WHERE device_id = ? AND status = 'pending'
-         ORDER BY created_at_ms ASC LIMIT 1`,
+        `UPDATE relay_commands
+         SET status = 'dispatched'
+         WHERE cmd_id = (
+           SELECT cmd_id FROM relay_commands
+           WHERE device_id = ? AND status = 'pending'
+           ORDER BY created_at_ms ASC LIMIT 1
+         )
+         RETURNING cmd_id, tool_name, args_json`,
         deviceId,
       )
       .toArray();
     if (rows.length === 0) return null;
     const row = rows[0];
-    this.sql.exec(`UPDATE relay_commands SET status = 'dispatched' WHERE cmd_id = ?`, String(row.cmd_id));
     return {
       cmd_id: String(row.cmd_id),
       tool_name: String(row.tool_name),
@@ -399,6 +519,7 @@ export class GatewayHubCore {
         action: "relay_respond",
         deviceId,
         decision: "deny",
+        httpStatus: 403,
         reasonCode: "foreign_device_command_response",
       });
       throw new HttpError(403, "foreign_device", "Command does not belong to this device");
@@ -440,20 +561,24 @@ export class GatewayHubCore {
       userId: dev.owner_user_id ? String(dev.owner_user_id) : null,
       deviceId,
       decision: "allow",
+      httpStatus: 200,
       reasonCode: "revoked_device_and_tokens",
     });
   }
 
   // --- OAuth 2.1 + Pairing ---
 
-  registerClient(redirectUris: string[], clientName = "ChatGPT"): { client_id: string; redirect_uris: string[]; client_name: string } {
+  registerClient(
+    redirectUris: string[],
+    clientName = "ChatGPT",
+  ): { client_id: string; redirect_uris: string[]; client_name: string } {
     this.ensureSchema();
     if (!Array.isArray(redirectUris) || redirectUris.length === 0) {
       throw new HttpError(400, "invalid_client_metadata", "redirect_uris required");
     }
     for (const uri of redirectUris) {
-      if (typeof uri !== "string" || (!uri.startsWith("https://") && !uri.startsWith("http://127.0.0.1"))) {
-        throw new HttpError(400, "invalid_redirect_uri", "Invalid redirect_uri");
+      if (typeof uri !== "string" || !isAllowedRedirectUri(uri, this.config.allowLoopbackRedirects)) {
+        throw new HttpError(400, "invalid_redirect_uri", "Redirect URI not allowlisted");
       }
     }
     const clientId = `dcr_${randomToken(12)}`;
@@ -467,10 +592,13 @@ export class GatewayHubCore {
     return { client_id: clientId, redirect_uris: redirectUris, client_name: clientName.slice(0, 64) };
   }
 
-  private validateClientRedirect(clientId: string, redirectUri: string): void {
+  private validateClientRedirect(clientId: string, redirectUri: string): { clientName: string } {
     this.ensureSchema();
+    if (!isAllowedRedirectUri(redirectUri, this.config.allowLoopbackRedirects)) {
+      throw new HttpError(400, "invalid_redirect_uri", "Redirect URI not allowlisted");
+    }
     const rows = this.sql
-      .exec(`SELECT redirect_uris_json FROM oauth_clients WHERE client_id = ?`, clientId)
+      .exec(`SELECT redirect_uris_json, client_name FROM oauth_clients WHERE client_id = ?`, clientId)
       .toArray();
     if (rows.length === 0) {
       throw new HttpError(400, "invalid_client", "Unknown client_id");
@@ -479,6 +607,134 @@ export class GatewayHubCore {
     if (!uris.includes(redirectUri)) {
       throw new HttpError(400, "invalid_redirect_uri", "redirect_uri mismatch");
     }
+    return { clientName: String(rows[0].client_name ?? "ChatGPT") };
+  }
+
+  startAuthorizeTransaction(input: {
+    client_id: string;
+    redirect_uri: string;
+    response_type: string;
+    code_challenge: string;
+    code_challenge_method: string;
+    scope?: string;
+    state?: string;
+    resource?: string;
+  }): { tx_id: string; csrf_token: string; client_name: string; scope: string } {
+    this.ensureSchema();
+    const { clientName } = this.validateClientRedirect(input.client_id, input.redirect_uri);
+    if (input.response_type !== "code") {
+      throw new HttpError(400, "unsupported_response_type", "Only response_type=code is supported");
+    }
+    if (input.code_challenge_method !== "S256" || !input.code_challenge || input.code_challenge.length < 32) {
+      throw new HttpError(400, "invalid_request", "PKCE S256 required");
+    }
+    const scope = (input.scope ?? "mcp:read").trim() || "mcp:read";
+    if (scope !== "mcp:read") {
+      throw new HttpError(400, "invalid_scope", "Only mcp:read scope is supported");
+    }
+    const txId = `tx_${randomToken(16)}`;
+    const csrfToken = randomToken(24);
+    const now = this.nowMs();
+    this.sql.exec(
+      `INSERT INTO oauth_transactions (tx_id, csrf_token, client_id, redirect_uri, code_challenge, resource, scope, state, expires_at_ms, consumed_at_ms)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)`,
+      txId,
+      csrfToken,
+      input.client_id,
+      input.redirect_uri,
+      input.code_challenge,
+      input.resource ?? null,
+      scope,
+      input.state ?? null,
+      now + 300_000,
+    );
+    return { tx_id: txId, csrf_token: csrfToken, client_name: clientName, scope };
+  }
+
+  consumeAuthorizeTransaction(
+    txId: string,
+    csrfToken: string,
+  ): {
+    client_id: string;
+    redirect_uri: string;
+    code_challenge: string;
+    code_challenge_method: string;
+    resource?: string;
+    state?: string;
+  } {
+    this.ensureSchema();
+    const now = this.nowMs();
+    const rows = this.sql
+      .exec(
+        `UPDATE oauth_transactions
+         SET consumed_at_ms = ?
+         WHERE tx_id = ? AND consumed_at_ms IS NULL AND expires_at_ms >= ?
+         RETURNING csrf_token, client_id, redirect_uri, code_challenge, resource, state`,
+        now,
+        txId,
+        now,
+      )
+      .toArray();
+    if (rows.length === 0) {
+      throw new HttpError(400, "invalid_request", "Authorize transaction missing, expired, or already used");
+    }
+    const row = rows[0];
+    if (!constantTimeEqual(String(row.csrf_token), csrfToken)) {
+      throw new HttpError(403, "invalid_csrf", "Invalid CSRF token");
+    }
+    return {
+      client_id: String(row.client_id),
+      redirect_uri: String(row.redirect_uri),
+      code_challenge: String(row.code_challenge),
+      code_challenge_method: "S256",
+      resource: row.resource ? String(row.resource) : undefined,
+      state: row.state ? String(row.state) : undefined,
+    };
+  }
+
+  private assertPairingNotLocked(bucketKey: string, now: number, correlationId: string): void {
+    const rows = this.sql
+      .exec(`SELECT failures, window_start_ms, locked_until_ms FROM pairing_failures WHERE bucket_key = ?`, bucketKey)
+      .toArray();
+    if (rows.length === 0) return;
+    const lockedUntil = rows[0].locked_until_ms;
+    if (lockedUntil !== null && lockedUntil !== undefined && now < Number(lockedUntil)) {
+      this.recordAudit({
+        correlationId,
+        action: "pairing_consume",
+        decision: "deny",
+        httpStatus: 429,
+        reasonCode: "pairing_bruteforce_locked",
+      });
+      throw new HttpError(429, "pairing_locked", "Too many failed pairing attempts");
+    }
+  }
+
+  private recordPairingFailure(bucketKey: string, now: number): void {
+    const windowMs = this.config.pairingTtlSeconds * 1000;
+    const rows = this.sql
+      .exec(`SELECT failures, window_start_ms FROM pairing_failures WHERE bucket_key = ?`, bucketKey)
+      .toArray();
+    if (rows.length === 0 || now - Number(rows[0].window_start_ms) >= windowMs) {
+      const locked = 1 >= this.config.pairingMaxAttempts ? now + windowMs : null;
+      this.sql.exec(
+        `INSERT INTO pairing_failures (bucket_key, failures, window_start_ms, locked_until_ms)
+         VALUES (?, 1, ?, ?)
+         ON CONFLICT(bucket_key) DO UPDATE SET failures = 1, window_start_ms = excluded.window_start_ms, locked_until_ms = excluded.locked_until_ms`,
+        bucketKey,
+        now,
+        locked,
+      );
+      return;
+    }
+    const nextFailures = Number(rows[0].failures) + 1;
+    const locked = nextFailures >= this.config.pairingMaxAttempts ? now + windowMs : null;
+    this.sql.exec(
+      `UPDATE pairing_failures SET failures = ?, locked_until_ms = ? WHERE bucket_key = ?`,
+      nextFailures,
+      locked,
+      bucketKey,
+    );
   }
 
   async authorizeWithPairingCode(
@@ -491,6 +747,7 @@ export class GatewayHubCore {
       resource?: string;
     },
     correlationId: string,
+    callerIp = "unknown",
   ): Promise<{ code: string; user_id: string; device_id: string }> {
     this.ensureSchema();
     this.validateClientRedirect(input.client_id, input.redirect_uri);
@@ -498,13 +755,24 @@ export class GatewayHubCore {
       throw new HttpError(400, "invalid_request", "PKCE S256 required");
     }
 
+    const now = this.nowMs();
+    const failBucket = `pair_ip:${callerIp}`;
+    this.assertPairingNotLocked(failBucket, now, correlationId);
+
     const normalized = normalizePairingCode(input.pairing_code);
     if (normalized.length < 12) {
+      this.recordPairingFailure(failBucket, now);
+      this.recordAudit({
+        correlationId,
+        action: "pairing_consume",
+        decision: "deny",
+        httpStatus: 400,
+        reasonCode: "invalid_pairing_code_format",
+      });
       throw new HttpError(400, "invalid_pairing_code", "Invalid pairing code");
     }
-    const codeHmac = await hmacSha256Hex(this.config.hmacSecret, normalized);
-    const now = this.nowMs();
 
+    const codeHmac = await hmacSha256Hex(this.config.hmacSecret, normalized);
     const rows = this.sql
       .exec(
         `SELECT code_hmac, device_id, expires_at_ms, attempts, consumed_at_ms, locked_at_ms
@@ -513,10 +781,12 @@ export class GatewayHubCore {
       )
       .toArray();
     if (rows.length === 0) {
+      this.recordPairingFailure(failBucket, now);
       this.recordAudit({
         correlationId,
         action: "pairing_consume",
         decision: "deny",
+        httpStatus: 400,
         reasonCode: "unknown_pairing_code",
       });
       throw new HttpError(400, "invalid_pairing_code", "Invalid pairing code");
@@ -529,6 +799,7 @@ export class GatewayHubCore {
         action: "pairing_consume",
         deviceId,
         decision: "deny",
+        httpStatus: 400,
         reasonCode: "pairing_code_locked",
       });
       throw new HttpError(400, "pairing_locked", "Pairing code locked");
@@ -539,6 +810,7 @@ export class GatewayHubCore {
         action: "pairing_consume",
         deviceId,
         decision: "deny",
+        httpStatus: 400,
         reasonCode: "pairing_code_replay",
       });
       throw new HttpError(400, "pairing_used", "Pairing code already used");
@@ -549,6 +821,7 @@ export class GatewayHubCore {
         action: "pairing_consume",
         deviceId,
         decision: "deny",
+        httpStatus: 400,
         reasonCode: "pairing_code_expired",
       });
       throw new HttpError(400, "pairing_expired", "Pairing code expired");
@@ -562,12 +835,21 @@ export class GatewayHubCore {
     }
 
     // Atomic one-time consume
-    this.sql.exec(
-      `UPDATE pairing_codes SET consumed_at_ms = ?, attempts = attempts + 1
-       WHERE code_hmac = ? AND consumed_at_ms IS NULL`,
-      now,
-      codeHmac,
-    );
+    const consumedRows = this.sql
+      .exec(
+        `UPDATE pairing_codes SET consumed_at_ms = ?, attempts = attempts + 1
+         WHERE code_hmac = ? AND consumed_at_ms IS NULL AND locked_at_ms IS NULL AND expires_at_ms >= ?
+         RETURNING code_hmac`,
+        now,
+        codeHmac,
+        now,
+      )
+      .toArray();
+    if (consumedRows.length !== 1) {
+      throw new HttpError(400, "pairing_used", "Pairing code already used");
+    }
+
+    this.sql.exec(`DELETE FROM pairing_failures WHERE bucket_key = ?`, failBucket);
 
     const existingOwner = devRows[0].owner_user_id ? String(devRows[0].owner_user_id) : null;
     const userId = existingOwner ?? `usr_${randomToken(12)}`;
@@ -596,6 +878,7 @@ export class GatewayHubCore {
       userId,
       deviceId,
       decision: "allow",
+      httpStatus: 302,
       reasonCode: "paired_and_auth_code_issued",
     });
     return { code: authCode, user_id: userId, device_id: deviceId };
@@ -644,7 +927,19 @@ export class GatewayHubCore {
       if (!constantTimeEqual(computedChallenge, String(row.code_challenge))) {
         throw new HttpError(400, "invalid_grant", "PKCE verification failed");
       }
-      this.sql.exec(`UPDATE oauth_auth_codes SET used_at_ms = ? WHERE code_sha256 = ?`, now, codeSha);
+      const consumed = this.sql
+        .exec(
+          `UPDATE oauth_auth_codes SET used_at_ms = ?
+           WHERE code_sha256 = ? AND used_at_ms IS NULL AND expires_at_ms >= ?
+           RETURNING code_sha256`,
+          now,
+          codeSha,
+          now,
+        )
+        .toArray();
+      if (consumed.length !== 1) {
+        throw new HttpError(400, "invalid_grant", "Authorization code already used");
+      }
 
       const familyId = `fam_${randomToken(10)}`;
       return await this.issueTokenPair(
@@ -673,13 +968,39 @@ export class GatewayHubCore {
       }
       const row = rows[0];
       if (row.revoked_at_ms !== null && row.revoked_at_ms !== undefined) {
+        // Refresh token reuse detection -> revoke entire token family immediately.
+        this.sql.exec(
+          `UPDATE oauth_tokens SET revoked_at_ms = ? WHERE family_id = ? AND revoked_at_ms IS NULL`,
+          now,
+          String(row.family_id),
+        );
+        this.recordAudit({
+          correlationId,
+          action: "oauth_token_refresh",
+          userId: String(row.user_id),
+          deviceId: String(row.device_id),
+          decision: "deny",
+          httpStatus: 400,
+          reasonCode: "refresh_token_reuse_revoked_family",
+        });
         throw new HttpError(400, "invalid_grant", "Refresh token revoked");
       }
       if (now > Number(row.expires_at_ms) || String(row.client_id) !== input.client_id) {
         throw new HttpError(400, "invalid_grant", "Refresh token expired or client mismatch");
       }
-      // Rotate refresh token
-      this.sql.exec(`UPDATE oauth_tokens SET revoked_at_ms = ? WHERE token_sha256 = ?`, now, refSha);
+      // Rotate refresh token atomically
+      const rotated = this.sql
+        .exec(
+          `UPDATE oauth_tokens SET revoked_at_ms = ?
+           WHERE token_sha256 = ? AND revoked_at_ms IS NULL
+           RETURNING token_sha256`,
+          now,
+          refSha,
+        )
+        .toArray();
+      if (rotated.length !== 1) {
+        throw new HttpError(400, "invalid_grant", "Refresh token already rotated");
+      }
       return await this.issueTokenPair(
         String(row.family_id),
         String(row.user_id),
@@ -739,6 +1060,7 @@ export class GatewayHubCore {
       userId,
       deviceId,
       decision: "allow",
+      httpStatus: 200,
       reasonCode: "token_pair_issued",
     });
     return { access_token: accessToken, refresh_token: refreshToken, token_type: "Bearer", expires_in: 3600 };
@@ -764,6 +1086,7 @@ export class GatewayHubCore {
       userId: String(row.user_id),
       deviceId: String(row.device_id),
       decision: "allow",
+      httpStatus: 200,
       reasonCode: "token_family_revoked",
     });
   }
@@ -807,6 +1130,7 @@ export class GatewayHubCore {
         userId,
         deviceId,
         decision: "deny",
+        httpStatus: 403,
         reasonCode: "cross_tenant_binding_mismatch",
       });
       throw new HttpError(403, "tenant_mismatch", "User not bound to target device");
@@ -821,8 +1145,8 @@ export class GatewayHubCore {
     rpc: Record<string, unknown>,
     clientIp: string,
     correlationId: string,
-    dispatchTimeoutMs = 15_000,
-  ): Promise<Record<string, unknown>> {
+    dispatchTimeoutMs = this.config.commandTimeoutMs,
+  ): Promise<Record<string, unknown> | null> {
     this.checkRateLimit(`ip:${clientIp}`, this.config.rateLimitIpPerMin, correlationId, {
       action: "mcp_rpc",
       userId: grant.user_id,
@@ -839,8 +1163,16 @@ export class GatewayHubCore {
       deviceId: grant.device_id,
     });
 
+    if (rpc.id === undefined) {
+      return null;
+    }
+
     const rpcId = rpc.id ?? null;
     const method = String(rpc.method ?? "");
+
+    if (method === "ping") {
+      return { jsonrpc: "2.0", id: rpcId, result: {} };
+    }
 
     if (method === "initialize") {
       return {
@@ -848,13 +1180,19 @@ export class GatewayHubCore {
         id: rpcId,
         result: {
           protocolVersion: "2025-03-26",
-          capabilities: { tools: {} },
-          serverInfo: { name: "mcp-code-zero-friction-gateway", version: "0.2.0" },
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: "mcp-code-zero-friction-gateway", version: "0.3.0" },
         },
       };
     }
 
     if (method === "tools/list") {
+      const readAnnotations = {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      };
       return {
         jsonrpc: "2.0",
         id: rpcId,
@@ -864,25 +1202,36 @@ export class GatewayHubCore {
               name: "device_status",
               description: "Check whether the bound local desktop device is online.",
               inputSchema: { type: "object", properties: {}, additionalProperties: false },
+              annotations: readAnnotations,
             },
             {
               name: "list_files",
               description: "List files in the bound local project (read-only).",
               inputSchema: {
                 type: "object",
-                properties: { path: { type: "string", default: "." } },
+                properties: {
+                  path: { type: "string", default: "." },
+                  offset: { type: "integer", minimum: 0, default: 0 },
+                  limit: { type: "integer", minimum: 1, maximum: 100, default: 50 },
+                },
                 additionalProperties: false,
               },
+              annotations: readAnnotations,
             },
             {
               name: "read_file",
               description: "Read a UTF-8 file from the bound local project (read-only).",
               inputSchema: {
                 type: "object",
-                properties: { path: { type: "string" } },
+                properties: {
+                  path: { type: "string" },
+                  start_line: { type: "integer", minimum: 1, default: 1 },
+                  max_lines: { type: "integer", minimum: 1, maximum: 200, default: 120 },
+                },
                 required: ["path"],
                 additionalProperties: false,
               },
+              annotations: readAnnotations,
             },
           ],
         },
@@ -892,7 +1241,11 @@ export class GatewayHubCore {
     if (method === "tools/call") {
       const params = (rpc.params ?? {}) as Record<string, unknown>;
       const toolName = String(params.name ?? "");
-      const args = (params.arguments ?? {}) as Record<string, unknown>;
+      const rawArgs = params.arguments ?? {};
+      if (!rawArgs || typeof rawArgs !== "object" || Array.isArray(rawArgs)) {
+        return this.mcpToolError(rpcId, "Tool arguments must be an object");
+      }
+      const args = rawArgs as Record<string, unknown>;
 
       if (!isReadOnlyToolAllowed(toolName)) {
         this.recordAudit({
@@ -902,6 +1255,7 @@ export class GatewayHubCore {
           userId: grant.user_id,
           deviceId: grant.device_id,
           decision: "deny",
+          httpStatus: 403,
           reasonCode: "write_or_unknown_tool_blocked",
         });
         return this.mcpToolError(
@@ -911,6 +1265,20 @@ export class GatewayHubCore {
       }
 
       if (toolName === "device_status") {
+        const argCheck = sanitizeToolArguments(toolName, args);
+        if (!argCheck.ok) {
+          this.recordAudit({
+            correlationId,
+            action: "mcp_tool_call",
+            toolName,
+            userId: grant.user_id,
+            deviceId: grant.device_id,
+            decision: "deny",
+            httpStatus: 400,
+            reasonCode: argCheck.reason,
+          });
+          return this.mcpToolError(rpcId, `Rejected tool arguments (${argCheck.reason})`);
+        }
         const devRows = this.sql
           .exec(`SELECT label, last_seen_ms, revoked_at_ms FROM devices WHERE device_id = ?`, grant.device_id)
           .toArray();
@@ -925,6 +1293,7 @@ export class GatewayHubCore {
           userId: grant.user_id,
           deviceId: grant.device_id,
           decision: "allow",
+          httpStatus: 200,
           reasonCode: active ? "device_online" : "device_offline",
         });
         return {
@@ -938,8 +1307,8 @@ export class GatewayHubCore {
         };
       }
 
-      const pathCheck = validateReadOnlyPath(args.path ?? (toolName === "list_files" ? "." : ""));
-      if (!pathCheck.ok) {
+      const argCheck = sanitizeToolArguments(toolName, args);
+      if (!argCheck.ok) {
         this.recordAudit({
           correlationId,
           action: "mcp_tool_call",
@@ -947,10 +1316,13 @@ export class GatewayHubCore {
           userId: grant.user_id,
           deviceId: grant.device_id,
           decision: "deny",
-          reasonCode: pathCheck.reason,
+          httpStatus: 400,
+          reasonCode: argCheck.reason,
         });
-        return this.mcpToolError(rpcId, `Rejected unsafe path (${pathCheck.reason})`);
+        return this.mcpToolError(rpcId, `Rejected unsafe path or arguments (${argCheck.reason})`);
       }
+
+      this.assertConcurrencyWithinLimit(grant.user_id, grant.device_id, toolName, correlationId);
 
       const cmdId = `cmd_${randomToken(12)}`;
       const now = this.nowMs();
@@ -961,9 +1333,20 @@ export class GatewayHubCore {
         grant.device_id,
         grant.user_id,
         toolName,
-        JSON.stringify({ path: pathCheck.normalized }),
+        JSON.stringify(argCheck.cleanArgs),
         now,
       );
+
+      if (this.onCommandEnqueued) {
+        const pushed = this.onCommandEnqueued(grant.device_id, {
+          cmd_id: cmdId,
+          tool_name: toolName,
+          arguments: argCheck.cleanArgs,
+        });
+        if (pushed) {
+          this.sql.exec(`UPDATE relay_commands SET status = 'dispatched' WHERE cmd_id = ?`, cmdId);
+        }
+      }
 
       const outcome = await new Promise<CommandOutcome>((resolve) => {
         const timer = setTimeout(() => {
@@ -985,13 +1368,15 @@ export class GatewayHubCore {
         userId: grant.user_id,
         deviceId: grant.device_id,
         decision,
+        httpStatus: outcome.ok ? 200 : 503,
         reasonCode: outcome.ok ? "ok" : "relay_error_or_offline",
       });
 
       if (!outcome.ok) {
         return this.mcpToolError(rpcId, outcome.error ?? "Device offline");
       }
-      return {
+
+      const reply: Record<string, unknown> = {
         jsonrpc: "2.0",
         id: rpcId,
         result: {
@@ -1000,6 +1385,21 @@ export class GatewayHubCore {
           isError: false,
         },
       };
+      const replyBytes = new TextEncoder().encode(JSON.stringify(reply)).byteLength;
+      if (replyBytes > this.config.maxReadBytes) {
+        this.recordAudit({
+          correlationId,
+          action: "mcp_tool_call",
+          toolName,
+          userId: grant.user_id,
+          deviceId: grant.device_id,
+          decision: "deny",
+          httpStatus: 413,
+          reasonCode: "response_exceeds_max_read_bytes",
+        });
+        return this.mcpToolError(rpcId, "Response exceeds maximum allowed read size");
+      }
+      return reply;
     }
 
     return {
