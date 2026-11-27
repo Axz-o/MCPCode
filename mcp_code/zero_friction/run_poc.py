@@ -23,6 +23,7 @@ from mcp_code.store import Store
 from . import is_zero_friction_enabled
 from .desktop_agent import DesktopRelayAgent
 from .gateway import create_gateway_app
+from .tls import create_httpx_async_client
 
 DEFAULT_CLOUDFLARED_PATH = (
     Path.home() / "AppData" / "Roaming" / "dev.mcpcode.liquid" / "tunnel-client" / "v0.0.21" / "cloudflared.exe"
@@ -117,7 +118,7 @@ async def _serve_poc() -> int:
             runtime.set_public_base_url(public_url)
 
             # Wait for public HTTPS healthz propagation.
-            async with httpx.AsyncClient(timeout=5.0) as client:
+            async with create_httpx_async_client(timeout=5.0) as client:
                 for _ in range(30):
                     try:
                         r = await client.get(f"{public_url}/healthz")

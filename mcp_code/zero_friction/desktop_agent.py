@@ -16,6 +16,7 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp_code.secrets import SecretStore
 
 from .logging_meta import MetadataLogger
+from .tls import create_httpx_async_client
 
 ALLOWED_DESKTOP_TOOLS = frozenset({"list_files", "read_file"})
 
@@ -97,7 +98,7 @@ class DesktopRelayAgent:
 
     def _http(self) -> httpx.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(timeout=httpx.Timeout(self.poll_wait_seconds + 10.0, connect=10.0))
+            self._client = create_httpx_async_client(timeout=httpx.Timeout(self.poll_wait_seconds + 10.0, connect=10.0))
         return self._client
 
     async def connect_once(self) -> dict[str, Any]:
@@ -188,7 +189,7 @@ class DesktopRelayAgent:
                 "max_lines": max(1, min(int(arguments.get("max_lines", 120)), 200)),
             }
 
-        async with httpx.AsyncClient(headers={"Authorization": self.local_mcp_token}, timeout=15.0) as local_http:
+        async with create_httpx_async_client(headers={"Authorization": self.local_mcp_token}, timeout=15.0) as local_http:
             async with streamable_http_client(
                 self.local_mcp_url,
                 http_client=local_http,

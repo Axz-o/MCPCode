@@ -26,6 +26,7 @@ from mcp_code.store import Store
 from mcp_code.zero_friction.desktop_agent import DesktopRelayAgent
 from mcp_code.zero_friction.gateway import create_gateway_app
 from mcp_code.zero_friction.run_poc import DEFAULT_CLOUDFLARED_PATH, start_trycloudflare_tunnel
+from mcp_code.zero_friction.tls import create_httpx_async_client
 
 
 def _free_port() -> int:
@@ -39,7 +40,7 @@ async def _wait_for_public_healthz(public_url: str, timeout_s: float = 30.0) -> 
     last_err = None
     while time.monotonic() < deadline:
         try:
-            async with httpx.AsyncClient(timeout=5.0) as c:
+            async with create_httpx_async_client(timeout=5.0) as c:
                 r = await c.get(f"{public_url}/healthz")
                 if r.status_code == 200 and r.json().get("ok") is True:
                     return
@@ -51,7 +52,7 @@ async def _wait_for_public_healthz(public_url: str, timeout_s: float = 30.0) -> 
 
 async def _public_oauth_pair(public_url: str, pairing_code: str, *, state: str) -> dict[str, str]:
     cb = "https://platform.openai.com/oauth_test_cb"
-    async with httpx.AsyncClient(base_url=public_url, timeout=15.0) as client:
+    async with create_httpx_async_client(base_url=public_url, timeout=15.0) as client:
         dcr = await client.post("/oauth/register", json={"redirect_uris": [cb], "token_endpoint_auth_method": "none"})
         assert dcr.status_code == 201
         client_id = dcr.json()["client_id"]
@@ -182,7 +183,7 @@ def test_stage6_live_public_https_e2e_and_negative_suite(caplog):
                     code_a = code_a_resp["code"]
                     tokens_a = await _public_oauth_pair(public_url, code_a, state="e2e_a")
 
-                    async with httpx.AsyncClient(headers={"Authorization": f"Bearer {tokens_a['access_token']}"}, timeout=20.0) as http_a:
+                    async with create_httpx_async_client(headers={"Authorization": f"Bearer {tokens_a['access_token']}"}, timeout=20.0) as http_a:
                         async with streamable_http_client(f"{public_url}/mcp", http_client=http_a) as (r, w, _):
                             async with ClientSession(r, w) as session_a:
                                 await session_a.initialize()
@@ -197,7 +198,7 @@ def test_stage6_live_public_https_e2e_and_negative_suite(caplog):
 
                     # 2. Negative: Pairing code replay over public HTTPS is rejected (HTTP 400 + no code issued).
                     cb = "https://platform.openai.com/oauth_test_cb"
-                    async with httpx.AsyncClient(base_url=public_url, timeout=15.0) as pub:
+                    async with create_httpx_async_client(base_url=public_url, timeout=15.0) as pub:
                         cid_r = (await pub.post("/oauth/register", json={"redirect_uris": [cb]})).json()["client_id"]
                         _, ch_r = (secrets.token_urlsafe(48), "B" * 44)
                         g_rep = await pub.get("/oauth/authorize", params={"client_id": cid_r, "redirect_uri": cb, "response_type": "code", "code_challenge": ch_r, "code_challenge_method": "S256"})
@@ -210,7 +211,7 @@ def test_stage6_live_public_https_e2e_and_negative_suite(caplog):
                     # 3. Negative: Expired pairing code rejected over public HTTPS.
                     exp_code_resp = await agent_a.request_pairing_code(ttl_seconds=1)
                     await asyncio.sleep(1.3)
-                    async with httpx.AsyncClient(base_url=public_url, timeout=15.0) as pub:
+                    async with create_httpx_async_client(base_url=public_url, timeout=15.0) as pub:
                         g_exp = await pub.get("/oauth/authorize", params={"client_id": cid_r, "redirect_uri": cb, "response_type": "code", "code_challenge": ch_r, "code_challenge_method": "S256"})
                         tx_exp = re.search(r'name="tx_id"\s+value="([^"]+)"', g_exp.text).group(1)
                         cs_exp = re.search(r'name="csrf_token"\s+value="([^"]+)"', g_exp.text).group(1)
@@ -221,7 +222,7 @@ def test_stage6_live_public_https_e2e_and_negative_suite(caplog):
                     # 4. Negative: Foreign User B paired ONLY with Device B CANNOT read Device A's sample_notes.txt.
                     code_b = (await agent_b.request_pairing_code(ttl_seconds=300))["code"]
                     tokens_b = await _public_oauth_pair(public_url, code_b, state="e2e_b")
-                    async with httpx.AsyncClient(headers={"Authorization": f"Bearer {tokens_b['access_token']}"}, timeout=20.0) as http_b:
+                    async with create_httpx_async_client(headers={"Authorization": f"Bearer {tokens_b['access_token']}"}, timeout=20.0) as http_b:
                         async with streamable_http_client(f"{public_url}/mcp", http_client=http_b) as (rb, wb, _):
                             async with ClientSession(rb, wb) as session_b:
                                 await session_b.initialize()
@@ -234,7 +235,7 @@ def test_stage6_live_public_https_e2e_and_negative_suite(caplog):
                     # 5. Negative: Offline Device A returns offline error gracefully via public HTTPS.
                     await agent_a.stop()
                     runtime.relay.mark_offline_for_test(agent_a.device_id)
-                    async with httpx.AsyncClient(headers={"Authorization": f"Bearer {tokens_a['access_token']}"}, timeout=20.0) as http_a:
+                    async with create_httpx_async_client(headers={"Authorization": f"Bearer {tokens_a['access_token']}"}, timeout=20.0) as http_a:
                         async with streamable_http_client(f"{public_url}/mcp", http_client=http_a) as (ro, wo, _):
                             async with ClientSession(ro, wo) as sess_off:
                                 await sess_off.initialize()
@@ -244,7 +245,7 @@ def test_stage6_live_public_https_e2e_and_negative_suite(caplog):
 
                     # 6. Disconnect Device B -> immediate revocation (401 on Bearer /mcp and invalid refresh token).
                     await agent_b.disconnect()
-                    async with httpx.AsyncClient(base_url=public_url, timeout=15.0) as pub:
+                    async with create_httpx_async_client(base_url=public_url, timeout=15.0) as pub:
                         rev_call = await pub.post(
                             "/mcp",
                             headers={"Authorization": f"Bearer {tokens_b['access_token']}"},
@@ -258,7 +259,7 @@ def test_stage6_live_public_https_e2e_and_negative_suite(caplog):
                         assert rev_ref.status_code == 400
 
                     # Explicit /oauth/revoke on User A's refresh token invalidates User A too.
-                    async with httpx.AsyncClient(base_url=public_url, timeout=15.0) as pub:
+                    async with create_httpx_async_client(base_url=public_url, timeout=15.0) as pub:
                         r_ok = await pub.post("/oauth/revoke", data={"token": tokens_a["refresh_token"]})
                         assert r_ok.status_code == 200
                         call_after_rev = await pub.post(

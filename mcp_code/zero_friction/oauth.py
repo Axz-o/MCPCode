@@ -31,6 +31,7 @@ import jwt
 
 from .logging_meta import MetadataLogger
 from .pairing import PairingStore
+from .tls import create_httpx_client
 
 _PKCE_VERIFIER_RE = re.compile(r"^[A-Za-z0-9\-._~]{43,128}$")
 
@@ -307,7 +308,8 @@ class OAuthServer:
             or (parsed.path.startswith("/oauth/") and parsed.path.endswith("/client.json"))
         ):
             try:
-                resp = httpx.get(client_id, timeout=2.0, follow_redirects=False)
+                with create_httpx_client(timeout=2.0, follow_redirects=False) as http_client:
+                    resp = http_client.get(client_id)
                 if resp.status_code == 200 and len(resp.content) <= 16_384:
                     doc = resp.json()
             except Exception:

@@ -9,6 +9,7 @@ from .logging_meta import ALLOWED_META_KEYS, MetadataLogger
 from .oauth import Grant, OAuthError, OAuthServer
 from .pairing import ENTROPY_BITS, MAX_TTL_SECONDS, PAIRING_CODE_LEN, PairingConsumeResult, PairingStore
 from .relay import DeviceOfflineError, RelayError, RelayHub, SessionSupersededError
+from .tls import create_httpx_async_client, create_httpx_client, create_system_ssl_context
 
 
 def is_zero_friction_enabled() -> bool:
@@ -34,5 +35,8 @@ __all__ = [
     "RelayHub",
     "SessionSupersededError",
     "create_gateway_app",
+    "create_httpx_async_client",
+    "create_httpx_client",
+    "create_system_ssl_context",
     "is_zero_friction_enabled",
 ]
