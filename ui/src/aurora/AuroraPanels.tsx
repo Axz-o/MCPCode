@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import * as SelectPrimitive from '@radix-ui/react-select'
 import { invoke } from '@tauri-apps/api/core'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
 import { openUrl } from '@tauri-apps/plugin-opener'
@@ -23,6 +24,76 @@ import {
 
 const REPO_URL = 'https://github.com/Axz-o/MCPCode'
 const GUIDES_URL = 'https://axz-o.github.io/MCPCode/guides/'
+
+function AuroraSwitch({
+  checked,
+  disabled = false,
+  label,
+  onChange,
+}: {
+  checked: boolean
+  disabled?: boolean
+  label: string
+  onChange: (next: boolean) => void
+}) {
+  return (
+    <label className="aurora-switch-row" data-disabled={disabled ? 'true' : 'false'}>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        disabled={disabled}
+        className="aurora-switch-track"
+        data-checked={checked ? 'true' : 'false'}
+        onClick={() => {
+          if (!disabled) onChange(!checked)
+        }}
+      >
+        <span className="aurora-switch-thumb" />
+      </button>
+      <span className="aurora-switch-label">{label}</span>
+    </label>
+  )
+}
+
+function AuroraProjectSelect({
+  value,
+  options,
+  placeholder = 'No project added yet',
+  disabled = false,
+  onChange,
+}: {
+  value: string
+  options: Array<{ value: string; label: string }>
+  placeholder?: string
+  disabled?: boolean
+  onChange: (next: string) => void
+}) {
+  return (
+    <SelectPrimitive.Root value={value} onValueChange={onChange} disabled={disabled || options.length === 0}>
+      <SelectPrimitive.Trigger className="aurora-select-trigger" aria-label="Project folder">
+        <SelectPrimitive.Value placeholder={placeholder} />
+        <SelectPrimitive.Icon className="aurora-select-icon">
+          <ChevronDown size={14} />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal>
+        <SelectPrimitive.Content className="aurora-select-content" position="popper" sideOffset={6}>
+          <SelectPrimitive.Viewport className="aurora-select-viewport">
+            {options.map((opt) => (
+              <SelectPrimitive.Item key={opt.value} value={opt.value} className="aurora-select-item">
+                <SelectPrimitive.ItemText>{opt.label}</SelectPrimitive.ItemText>
+                <SelectPrimitive.ItemIndicator className="aurora-select-check">
+                  <Check size={13} />
+                </SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  )
+}
 const TUNNEL_GUIDE_URL = 'https://developers.openai.com/api/docs/guides/secure-mcp-tunnels'
 const TUNNEL_RUNTIME_KEYS_URL = 'https://platform.openai.com/settings/organization/tunnels'
 
@@ -817,14 +888,13 @@ export function HelpPopover({
             </span>
           </button>
           {onToggleAutoDownloadUpdates && (
-            <label className="aurora-smart-update-toggle">
-              <input
-                type="checkbox"
+            <div style={{ padding: '4px 6px' }}>
+              <AuroraSwitch
                 checked={autoDownloadUpdates}
-                onChange={(e) => onToggleAutoDownloadUpdates(e.target.checked)}
+                label="Automatically download updates"
+                onChange={onToggleAutoDownloadUpdates}
               />
-              <span>Automatically download updates</span>
-            </label>
+            </div>
           )}
         </div>
 
@@ -1993,131 +2063,157 @@ export function AuroraSettingsPage({
                         </div>
                       </div>
 
-                      <div className="aurora-zf-card-actions">
-                        <div className="aurora-zf-project-picker">
-                          <select
-                            className="aurora-zf-select"
-                            aria-label="Project folder"
-                            value={zfSelectedProjectId ?? zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? ''}
-                            onChange={(e) => setZfSelectedProjectId(Number(e.target.value) || null)}
-                            disabled={actionBusy}
-                          >
-                            {projects.length === 0 && <option value="">No project added yet</option>}
-                            {projects.map((item) => (
-                              <option key={item.id} value={item.id}>
-                                {item.name}
-                              </option>
-                            ))}
-                          </select>
-                          {onAddProject && (
-                            <button
-                              type="button"
-                              className="aurora-btn-secondary"
-                              disabled={actionBusy}
-                              onClick={() => void onAddProject().then((id) => { if (id !== null) setZfSelectedProjectId(id) })}
-                            >
-                              Add folder…
-                            </button>
-                          )}
-                        </div>
-
-                        {zeroFriction?.state === 'connected' || zeroFriction?.state === 'connecting' || zeroFriction?.state === 'reconnecting' ? (
-                          <button
-                            type="button"
-                            className="aurora-btn-secondary"
-                            disabled={actionBusy}
-                            onClick={() => void onZfDisconnect?.()}
-                          >
-                            Disconnect
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="aurora-btn-primary"
-                            disabled={actionBusy}
-                            onClick={() => {
-                              const target = zfSelectedProjectId ?? zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? null
-                              if (target !== null) {
-                                void onZfConnect?.(target, zfAllowStagedWrites)
-                              } else if (onAddProject) {
-                                void onAddProject().then((id) => {
-                                  if (id !== null) {
-                                    setZfSelectedProjectId(id)
-                                    void onZfConnect?.(id, zfAllowStagedWrites)
-                                  }
-                                })
-                              }
-                            }}
-                          >
-                            Connect to ChatGPT
-                          </button>
-                        )}
-                      </div>
-
-                      <label className="aurora-smart-update-toggle" style={{ marginTop: 8 }}>
-                        <input
-                          type="checkbox"
-                          checked={zfAllowStagedWrites}
-                          disabled={actionBusy || zeroFriction?.state === 'connected'}
-                          onChange={(e) => setZfAllowStagedWrites(e.target.checked)}
-                        />
-                        <span>Allow staged edits (requires local approval; read-only by default)</span>
-                      </label>
-
-                      {zeroFriction?.pairing_code && (
-                        <div className="aurora-zf-code-inline" role="status" aria-label="One-time pairing code">
-                          <div>
-                            <span className="aurora-zf-code-label">One-time pairing code</span>
-                            <div>
-                              <strong className="aurora-zf-code-value">{zeroFriction.pairing_code}</strong>
-                            </div>
+                      <div className="aurora-zf-steps">
+                        <div className="aurora-zf-step-block">
+                          <div className="aurora-zf-step-title">
+                            <span className="aurora-zf-step-num">1</span>
+                            <strong>Choose project &amp; connect</strong>
                           </div>
-                          <div className="aurora-zf-code-inline-actions">
-                            <button
-                              type="button"
-                              className="aurora-btn-secondary"
-                              onClick={() => {
-                                void navigator.clipboard?.writeText(zeroFriction.pairing_code ?? '').then(() => {
-                                  setZfCodeCopied(true)
-                                  window.setTimeout(() => setZfCodeCopied(false), 1600)
-                                }).catch(() => {})
-                              }}
-                            >
-                              {zfCodeCopied ? 'Copied' : 'Copy code'}
-                            </button>
-                            {onZfNewPairingCode && (
+                          <div className="aurora-zf-card-actions">
+                            <div className="aurora-zf-project-picker">
+                              <AuroraProjectSelect
+                                value={String(zfSelectedProjectId ?? zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? '')}
+                                options={projects.map((item) => ({ value: String(item.id), label: item.name }))}
+                                disabled={actionBusy || zeroFriction?.state === 'connected'}
+                                onChange={(val) => setZfSelectedProjectId(Number(val) || null)}
+                              />
+                              {onAddProject && (
+                                <button
+                                  type="button"
+                                  className="aurora-btn-secondary"
+                                  disabled={actionBusy || zeroFriction?.state === 'connected'}
+                                  onClick={() => void onAddProject().then((id) => { if (id !== null) setZfSelectedProjectId(id) })}
+                                >
+                                  Add folder…
+                                </button>
+                              )}
+                            </div>
+
+                            {zeroFriction?.state === 'connected' || zeroFriction?.state === 'connecting' || zeroFriction?.state === 'reconnecting' ? (
                               <button
                                 type="button"
-                                className="aurora-btn-ghost"
+                                className="aurora-btn-secondary"
                                 disabled={actionBusy}
-                                onClick={() => void onZfNewPairingCode()}
+                                onClick={() => void onZfDisconnect?.()}
                               >
-                                New code
+                                Disconnect
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="aurora-btn-primary"
+                                disabled={actionBusy}
+                                onClick={() => {
+                                  const target = zfSelectedProjectId ?? zeroFriction?.project_id ?? project?.id ?? projects[0]?.id ?? null
+                                  if (target !== null) {
+                                    void onZfConnect?.(target, zfAllowStagedWrites)
+                                  } else if (onAddProject) {
+                                    void onAddProject().then((id) => {
+                                      if (id !== null) {
+                                        setZfSelectedProjectId(id)
+                                        void onZfConnect?.(id, zfAllowStagedWrites)
+                                      }
+                                    })
+                                  }
+                                }}
+                              >
+                                Connect to ChatGPT
                               </button>
                             )}
                           </div>
-                        </div>
-                      )}
 
-                      {zeroFriction?.state === 'connected' && (
-                        <div className="aurora-zf-card-actions">
-                          <small className="aurora-settings-hint">
-                            Enter the pairing code on the ChatGPT authorization page to finish linking.
-                          </small>
-                          <button
-                            type="button"
-                            className="aurora-btn-ghost"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(zeroFriction.mcp_url).then(() => {
-                                setZfUrlCopied(true)
-                                window.setTimeout(() => setZfUrlCopied(false), 1600)
-                              }).catch(() => {})
-                            }}
-                          >
-                            {zfUrlCopied ? 'Link copied' : 'Copy ChatGPT link'}
-                          </button>
+                          <div style={{ marginTop: 10 }}>
+                            <AuroraSwitch
+                              checked={zfAllowStagedWrites}
+                              disabled={actionBusy || zeroFriction?.state === 'connected'}
+                              label="Allow staged edits (requires local approval; read-only by default)"
+                              onChange={setZfAllowStagedWrites}
+                            />
+                          </div>
                         </div>
-                      )}
+
+                        <div className="aurora-zf-step-block">
+                          <div className="aurora-zf-step-title">
+                            <span className="aurora-zf-step-num">2</span>
+                            <strong>Add MCP Code in ChatGPT</strong>
+                          </div>
+                          <p className="aurora-zf-step-desc">
+                            Open ChatGPT Apps → <em>Add custom MCP server</em>, set Authentication to <strong>OAuth</strong>, and paste the Server URL below:
+                          </p>
+                          <div className="aurora-zf-link-row">
+                            <code className="aurora-zf-url-pill">{zeroFriction?.mcp_url ?? 'https://mcp-code-gateway.axooff.workers.dev/mcp'}</code>
+                            <div className="aurora-zf-link-actions">
+                              <button
+                                type="button"
+                                className="aurora-btn-secondary"
+                                onClick={() => {
+                                  const url = zeroFriction?.mcp_url ?? 'https://mcp-code-gateway.axooff.workers.dev/mcp'
+                                  void navigator.clipboard?.writeText(url).then(() => {
+                                    setZfUrlCopied(true)
+                                    window.setTimeout(() => setZfUrlCopied(false), 1600)
+                                  }).catch(() => {})
+                                }}
+                              >
+                                <Copy size={12} />
+                                <span>{zfUrlCopied ? 'Copied' : 'Copy URL'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="aurora-btn-ghost"
+                                onClick={() => void openExternal('https://chatgpt.com/plugins')}
+                              >
+                                <span>Open ChatGPT Apps</span>
+                                <ExternalLink size={12} />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="aurora-zf-step-block">
+                          <div className="aurora-zf-step-title">
+                            <span className="aurora-zf-step-num">3</span>
+                            <strong>Authorize with your one-time code</strong>
+                          </div>
+                          {zeroFriction?.pairing_code ? (
+                            <div className="aurora-zf-code-inline" role="status" aria-label="One-time pairing code">
+                              <div>
+                                <span className="aurora-zf-code-label">One-time pairing code</span>
+                                <div>
+                                  <strong className="aurora-zf-code-value">{zeroFriction.pairing_code}</strong>
+                                </div>
+                              </div>
+                              <div className="aurora-zf-code-inline-actions">
+                                <button
+                                  type="button"
+                                  className="aurora-btn-secondary"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(zeroFriction.pairing_code ?? '').then(() => {
+                                      setZfCodeCopied(true)
+                                      window.setTimeout(() => setZfCodeCopied(false), 1600)
+                                    }).catch(() => {})
+                                  }}
+                                >
+                                  {zfCodeCopied ? 'Copied' : 'Copy code'}
+                                </button>
+                                {onZfNewPairingCode && (
+                                  <button
+                                    type="button"
+                                    className="aurora-btn-ghost"
+                                    disabled={actionBusy}
+                                    onClick={() => void onZfNewPairingCode()}
+                                  >
+                                    New code
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="aurora-zf-step-desc">
+                              Click <strong>Connect to ChatGPT</strong> in Step 1 to generate your 12-character pairing code, then enter it on the ChatGPT OAuth screen.
+                            </p>
+                          )}
+                        </div>
+                      </div>
 
                       {zeroFriction?.error && (
                         <p className="aurora-settings-error" role="alert">{zeroFriction.error}</p>
