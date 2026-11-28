@@ -1387,6 +1387,11 @@ export class GatewayHubCore {
                 idempotentHint: false,
                 openWorldHint: false,
               },
+              _meta: {
+                "openai/widgetAccessible": true,
+                "openai/toolInvocation/invoking": "Sending reply to MCP Code Desktop…",
+                "openai/toolInvocation/invoked": "Reply delivered to MCP Code Desktop",
+              },
             },
             {
               name: "write_file",

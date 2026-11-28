@@ -490,6 +490,35 @@ export class GatewayHubDO implements DurableObject {
         return jsonResponse({ ok: true }, 200);
       }
 
+      if (path === "/mcp" && request.method === "OPTIONS") {
+        const origin = request.headers.get("origin");
+        if (!validateOrigin(origin, this.config.allowedOrigins)) {
+          return jsonResponse({ error: "forbidden_origin" }, 403);
+        }
+        return new Response(null, {
+          status: 204,
+          headers: {
+            ...(origin ? { "Access-Control-Allow-Origin": origin } : {}),
+            "Access-Control-Allow-Methods": "POST, GET, DELETE, OPTIONS",
+            "Access-Control-Allow-Headers": "Authorization, Content-Type, Mcp-Session-Id, Last-Event-ID",
+            "Access-Control-Expose-Headers": "Mcp-Session-Id, X-Correlation-Id",
+            "X-Correlation-Id": correlationId,
+          },
+        });
+      }
+
+      if (path === "/mcp" && request.method === "GET") {
+        return jsonResponse(
+          { error: "method_not_allowed", message: "SSE stream not offered; use POST /mcp" },
+          405,
+          { Allow: "POST, DELETE, OPTIONS", "X-Correlation-Id": correlationId },
+        );
+      }
+
+      if (path === "/mcp" && request.method === "DELETE") {
+        return new Response(null, { status: 204, headers: { "X-Correlation-Id": correlationId } });
+      }
+
       if (path === "/mcp" && request.method === "POST") {
         if (!validateOrigin(request.headers.get("origin"), this.config.allowedOrigins)) {
           return jsonResponse({ error: "forbidden_origin" }, 403);
@@ -504,11 +533,18 @@ export class GatewayHubDO implements DurableObject {
         }
         const grant = await this.core.verifyAccessToken(auth.slice(7).trim(), correlationId);
         const rpc = await readBoundedJson(request, this.config.maxBodyBytes);
+        const incomingSessionId = request.headers.get("mcp-session-id")?.trim() || "";
+        const isInit = String(rpc.method ?? "") === "initialize";
+        const sessionId = incomingSessionId || (isInit ? `sess_${crypto.randomUUID().replace(/-/g, "")}` : "");
+        const responseHeaders: Record<string, string> = {
+          "X-Correlation-Id": correlationId,
+          ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
+        };
         const reply = await this.core.handleMcpRpc(grant, rpc, clientIp, correlationId);
         if (reply === null) {
-          return new Response(null, { status: 202, headers: { "X-Correlation-Id": correlationId } });
+          return new Response(null, { status: 202, headers: responseHeaders });
         }
-        return jsonResponse(reply, 200, { "X-Correlation-Id": correlationId });
+        return jsonResponse(reply, 200, responseHeaders);
       }
 
       return jsonResponse({ error: "not_found" }, 404);

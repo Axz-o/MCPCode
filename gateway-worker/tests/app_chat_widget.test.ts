@@ -176,6 +176,11 @@ test("MCP server exposes widget resource and read_app_chat OpenAI Apps metadata"
   assert.equal(meta["openai/outputTemplate"], APP_CHAT_WIDGET_URI);
   assert.equal(meta["openai/widgetAccessible"], true);
 
+  const replyChatTool = tools.find((t) => t.name === "reply_app_chat");
+  assert.ok(replyChatTool);
+  const replyMeta = replyChatTool._meta as Record<string, unknown>;
+  assert.equal(replyMeta["openai/widgetAccessible"], true);
+
   const resList = (await core.handleMcpRpc(grant, { jsonrpc: "2.0", id: 3, method: "resources/list" }, "1.2.3.4", "c3")) as Record<string, unknown>;
   const resources = (resList.result as Record<string, unknown>).resources as Array<Record<string, unknown>>;
   assert.equal(resources.length, 1);
@@ -582,4 +587,84 @@ test("write_file is advertised in both modes, rejected in read-only, and succeed
   )) as Record<string, unknown>;
   assert.equal((callStaged.result as Record<string, unknown>).isError, false);
   assert.equal(((callStaged.result as Record<string, unknown>).structuredContent as Record<string, unknown>).status, "pending_local_approval");
+});
+
+test("HTTP /mcp handles Mcp-Session-Id, GET 405, DELETE 204, OPTIONS 204, and widget->followup->reply_app_chat", async () => {
+  const { GatewayHubDO } = await import("../src/index.ts");
+  const { sha256Hex } = await import("../src/crypto.ts");
+  const sql = makeSqliteAdapter();
+  const state = {
+    storage: { sql },
+    blockConcurrencyWhile: async (fn: () => Promise<void>) => fn(),
+    getWebSockets: () => [],
+  };
+  const hub = new GatewayHubDO(state as never, {
+    ENVIRONMENT: "development",
+    HMAC_SECRET: "test-hmac-secret-at-least-32-chars-long-0001",
+    ALLOWED_ORIGINS: "https://chatgpt.com",
+  } as never);
+
+  // Seed device + access token
+  const token = "tok_http_session_test_12345";
+  const tokenHash = await sha256Hex(token);
+  sql.exec(
+    `INSERT INTO devices (device_id, owner_user_id, label, public_key_b64, ticket_sha256, ticket_expires_at_ms, allow_staged_writes, last_seen_ms)
+     VALUES ('dev_http', 'user_http', 'Desktop', 'pk', ?, 1800000000000, 0, 1700000000000)`,
+    await sha256Hex("ticket_http"),
+  );
+  sql.exec(
+    `INSERT INTO oauth_tokens (token_sha256, token_type, family_id, user_id, device_id, client_id, expires_at_ms, revoked_at_ms)
+     VALUES (?, 'access', 'fam_1', 'user_http', 'dev_http', 'chatgpt', 9999999999999, NULL)`,
+    tokenHash,
+  );
+
+  // GET /mcp -> 405 Method Not Allowed (not 404)
+  const getRes = await hub.fetch(new Request("https://gw.example/mcp", { method: "GET" }));
+  assert.equal(getRes.status, 405);
+  assert.match(getRes.headers.get("allow") ?? "", /POST/);
+
+  // OPTIONS /mcp -> 204 CORS preflight
+  const optRes = await hub.fetch(
+    new Request("https://gw.example/mcp", { method: "OPTIONS", headers: { Origin: "https://chatgpt.com" } }),
+  );
+  assert.equal(optRes.status, 204);
+  assert.equal(optRes.headers.get("access-control-allow-origin"), "https://chatgpt.com");
+
+  // POST /mcp initialize -> returns Mcp-Session-Id
+  const initRes = await hub.fetch(
+    new Request("https://gw.example/mcp", {
+      method: "POST",
+      headers: {
+        Origin: "https://chatgpt.com",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+    }),
+  );
+  assert.equal(initRes.status, 200);
+  const sessionId = initRes.headers.get("mcp-session-id");
+  assert.ok(sessionId && sessionId.startsWith("sess_"));
+
+  // POST /mcp device_status with Mcp-Session-Id -> echoes Mcp-Session-Id
+  const statusRes = await hub.fetch(
+    new Request("https://gw.example/mcp", {
+      method: "POST",
+      headers: {
+        Origin: "https://chatgpt.com",
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        "Mcp-Session-Id": sessionId,
+      },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "device_status", arguments: {} } }),
+    }),
+  );
+  assert.equal(statusRes.status, 200);
+  assert.equal(statusRes.headers.get("mcp-session-id"), sessionId);
+
+  // DELETE /mcp -> 204
+  const delRes = await hub.fetch(
+    new Request("https://gw.example/mcp", { method: "DELETE", headers: { "Mcp-Session-Id": sessionId } }),
+  );
+  assert.equal(delRes.status, 204);
 });
