@@ -2,6 +2,29 @@ import { GatewayHubCore, HttpError, type CommandOutcome, type DispatchedCommand 
 import { escapeHtml, makeCorrelationId, validateOrigin } from "./security.ts";
 import { parseGatewayConfig, type Env } from "./types.ts";
 
+export function buildMcpObservabilityLog(entry: {
+  correlationId: string;
+  httpMethod: string;
+  rpcMethod?: string | null;
+  toolName?: string | null;
+  hasMcpSessionId: boolean;
+  hasOrigin: boolean;
+  httpStatus: number;
+  reasonCode: string;
+}): Record<string, unknown> {
+  return {
+    event: "mcp_http",
+    correlation_id: entry.correlationId,
+    http_method: entry.httpMethod,
+    rpc_method: entry.rpcMethod ?? null,
+    tool_name: entry.toolName ?? null,
+    has_mcp_session_id: entry.hasMcpSessionId,
+    has_origin: entry.hasOrigin,
+    http_status: entry.httpStatus,
+    reason_code: entry.reasonCode,
+  };
+}
+
 function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -508,6 +531,18 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/mcp" && request.method === "GET") {
+        console.log(
+          JSON.stringify(
+            buildMcpObservabilityLog({
+              correlationId,
+              httpMethod: "GET",
+              hasMcpSessionId: Boolean(request.headers.get("mcp-session-id")),
+              hasOrigin: Boolean(request.headers.get("origin")),
+              httpStatus: 405,
+              reasonCode: "method_not_allowed",
+            }),
+          ),
+        );
         return jsonResponse(
           { error: "method_not_allowed", message: "SSE stream not offered; use POST /mcp" },
           405,
@@ -516,15 +551,53 @@ export class GatewayHubDO implements DurableObject {
       }
 
       if (path === "/mcp" && request.method === "DELETE") {
+        console.log(
+          JSON.stringify(
+            buildMcpObservabilityLog({
+              correlationId,
+              httpMethod: "DELETE",
+              hasMcpSessionId: Boolean(request.headers.get("mcp-session-id")),
+              hasOrigin: Boolean(request.headers.get("origin")),
+              httpStatus: 204,
+              reasonCode: "session_closed",
+            }),
+          ),
+        );
         return new Response(null, { status: 204, headers: { "X-Correlation-Id": correlationId } });
       }
 
       if (path === "/mcp" && request.method === "POST") {
+        const hasOrigin = Boolean(request.headers.get("origin"));
+        const hasMcpSessionId = Boolean(request.headers.get("mcp-session-id")?.trim());
         if (!validateOrigin(request.headers.get("origin"), this.config.allowedOrigins)) {
+          console.log(
+            JSON.stringify(
+              buildMcpObservabilityLog({
+                correlationId,
+                httpMethod: "POST",
+                hasMcpSessionId,
+                hasOrigin,
+                httpStatus: 403,
+                reasonCode: "forbidden_origin",
+              }),
+            ),
+          );
           return jsonResponse({ error: "forbidden_origin" }, 403);
         }
         const auth = request.headers.get("authorization") ?? "";
         if (!auth.startsWith("Bearer ")) {
+          console.log(
+            JSON.stringify(
+              buildMcpObservabilityLog({
+                correlationId,
+                httpMethod: "POST",
+                hasMcpSessionId,
+                hasOrigin,
+                httpStatus: 401,
+                reasonCode: "missing_bearer",
+              }),
+            ),
+          );
           return jsonResponse(
             { error: "unauthorized" },
             401,
@@ -533,14 +606,33 @@ export class GatewayHubDO implements DurableObject {
         }
         const grant = await this.core.verifyAccessToken(auth.slice(7).trim(), correlationId);
         const rpc = await readBoundedJson(request, this.config.maxBodyBytes);
+        const rpcMethod = String(rpc.method ?? "");
+        const rpcParams = (rpc.params && typeof rpc.params === "object" ? rpc.params : {}) as Record<string, unknown>;
+        const toolName = rpcMethod === "tools/call" ? String(rpcParams.name ?? "") : null;
         const incomingSessionId = request.headers.get("mcp-session-id")?.trim() || "";
-        const isInit = String(rpc.method ?? "") === "initialize";
+        const isInit = rpcMethod === "initialize";
         const sessionId = incomingSessionId || (isInit ? `sess_${crypto.randomUUID().replace(/-/g, "")}` : "");
         const responseHeaders: Record<string, string> = {
           "X-Correlation-Id": correlationId,
           ...(sessionId ? { "Mcp-Session-Id": sessionId } : {}),
         };
         const reply = await this.core.handleMcpRpc(grant, rpc, clientIp, correlationId);
+        const replyErr =
+          reply && typeof reply.result === "object" && reply.result && (reply.result as Record<string, unknown>).isError === true;
+        console.log(
+          JSON.stringify(
+            buildMcpObservabilityLog({
+              correlationId,
+              httpMethod: "POST",
+              rpcMethod,
+              toolName,
+              hasMcpSessionId,
+              hasOrigin,
+              httpStatus: reply === null ? 202 : 200,
+              reasonCode: reply === null ? "notification_accepted" : replyErr ? "tool_error" : "ok",
+            }),
+          ),
+        );
         if (reply === null) {
           return new Response(null, { status: 202, headers: responseHeaders });
         }
@@ -550,6 +642,20 @@ export class GatewayHubDO implements DurableObject {
       return jsonResponse({ error: "not_found" }, 404);
     } catch (err) {
       if (err instanceof HttpError) {
+        if (path === "/mcp") {
+          console.log(
+            JSON.stringify(
+              buildMcpObservabilityLog({
+                correlationId,
+                httpMethod: request.method,
+                hasMcpSessionId: Boolean(request.headers.get("mcp-session-id")),
+                hasOrigin: Boolean(request.headers.get("origin")),
+                httpStatus: err.status,
+                reasonCode: err.code,
+              }),
+            ),
+          );
+        }
         const headers: Record<string, string> = { "X-Correlation-Id": correlationId };
         if (err.status === 429) headers["Retry-After"] = "60";
         if (err.status === 401) {

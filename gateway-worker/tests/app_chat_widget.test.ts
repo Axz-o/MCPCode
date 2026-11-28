@@ -667,4 +667,27 @@ test("HTTP /mcp handles Mcp-Session-Id, GET 405, DELETE 204, OPTIONS 204, and wi
     new Request("https://gw.example/mcp", { method: "DELETE", headers: { "Mcp-Session-Id": sessionId } }),
   );
   assert.equal(delRes.status, 204);
+
+  const { buildMcpObservabilityLog } = await import("../src/index.ts");
+  const logEntry = buildMcpObservabilityLog({
+    correlationId: "corr_1",
+    httpMethod: "POST",
+    rpcMethod: "tools/call",
+    toolName: "reply_app_chat",
+    hasMcpSessionId: true,
+    hasOrigin: true,
+    httpStatus: 200,
+    reasonCode: "ok",
+  });
+  assert.deepEqual(Object.keys(logEntry).sort(), [
+    "correlation_id",
+    "event",
+    "has_mcp_session_id",
+    "has_origin",
+    "http_method",
+    "http_status",
+    "reason_code",
+    "rpc_method",
+    "tool_name",
+  ]);
 });
