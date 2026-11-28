@@ -873,6 +873,7 @@ export function ConversationView({
   onSend,
   onOpenProviders,
   onOpenConnections,
+  onToggleStagedWrites,
   onLoadDiff,
   onApproveChange,
   onRejectChange,
@@ -909,6 +910,7 @@ export function ConversationView({
   onSend: (text: string) => Promise<boolean>
   onOpenProviders: () => void
   onOpenConnections?: () => void
+  onToggleStagedWrites?: (allowStagedWrites: boolean) => void
   onLoadDiff: (changeId: number) => void
   onApproveChange: (changeId: number) => void
   onRejectChange: (changeId: number) => void
@@ -1155,8 +1157,23 @@ export function ConversationView({
                 <div className="aurora-bridge-copy">
                   <Link2 size={14} />
                   <span>{bridgeBar.text}</span>
+                  {bridgeBar.modeLabel && (
+                    <span className="aurora-command-status-text" data-tone={bridgeBar.modeLabel === 'Read-only' ? 'neutral' : 'ok'}>
+                      {bridgeBar.modeLabel}
+                    </span>
+                  )}
                 </div>
                 <div className="aurora-bridge-actions">
+                  {bridgeBar.ready && bridgeBar.toggleLabel && onToggleStagedWrites && (
+                    <button
+                      type="button"
+                      className="aurora-btn-secondary"
+                      disabled={actionBusy}
+                      onClick={() => onToggleStagedWrites(zeroFriction?.read_only !== false)}
+                    >
+                      {bridgeBar.toggleLabel}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={bridgeBar.ready ? 'aurora-btn-ghost' : 'aurora-btn-secondary'}

@@ -20,10 +20,19 @@ export function isBridgeWaitTimedOut(command: MicoCommand | null, nowMs: number)
 export function describeZeroFrictionBridgeBar(
   zeroFriction: ZeroFrictionStatus | null | undefined,
   project: { id: number; name: string } | null,
-): { ready: boolean; text: string; actionLabel: string } {
+): {
+  ready: boolean
+  modeLabel: 'Read-only' | 'Staged edits enabled' | null
+  toggleLabel: string | null
+  text: string
+  actionLabel: string
+} {
   if (project && isZeroFrictionReadyForProject(zeroFriction, project.id)) {
+    const readOnly = zeroFriction?.read_only !== false
     return {
       ready: true,
+      modeLabel: readOnly ? 'Read-only' : 'Staged edits enabled',
+      toggleLabel: readOnly ? 'Enable staged edits' : 'Switch to read-only',
       text: `Connected to ChatGPT via MCP Code Gateway · project ${project.name}`,
       actionLabel: 'Connections',
     }
@@ -31,6 +40,8 @@ export function describeZeroFrictionBridgeBar(
   if (zeroFriction?.state === 'connecting' || zeroFriction?.state === 'reconnecting') {
     return {
       ready: false,
+      modeLabel: null,
+      toggleLabel: null,
       text: 'Connecting to MCP Code Gateway…',
       actionLabel: 'Open Connections',
     }
@@ -38,6 +49,8 @@ export function describeZeroFrictionBridgeBar(
   if (zeroFriction?.state === 'connected' && project && zeroFriction.project_id !== project.id) {
     return {
       ready: false,
+      modeLabel: null,
+      toggleLabel: null,
       text: `Connected to ChatGPT for ${zeroFriction.project_name ?? 'another project'} · switch in Settings → Connections`,
       actionLabel: 'Open Connections',
     }
@@ -45,12 +58,16 @@ export function describeZeroFrictionBridgeBar(
   if (zeroFriction?.state === 'error' && zeroFriction.error) {
     return {
       ready: false,
+      modeLabel: null,
+      toggleLabel: null,
       text: `MCP Code Gateway error: ${zeroFriction.error}`,
       actionLabel: 'Open Connections',
     }
   }
   return {
     ready: false,
+    modeLabel: null,
+    toggleLabel: null,
     text: 'Connect to ChatGPT in Settings → Connections to send messages via MCP',
     actionLabel: 'Open Connections',
   }

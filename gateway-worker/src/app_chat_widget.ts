@@ -136,14 +136,19 @@ export function renderAppChatBridgeWidgetHtml(): string {
   <script>
     (function () {
       var POLL_INTERVAL_MS = 4500;
+      var AWAIT_REPLY_INTERVAL_MS = 10000;
       var BACKOFF_INTERVAL_MS = 15000;
+      var FRESH_MOUNT_WINDOW_MS = 30000;
       var STORAGE_KEY = "mcp_code_bridge_seen_v1";
       var seenIds = new Set();
+      var baselineEstablished = false;
       var inFlight = false;
       var consecutiveErrors = 0;
       var forwardedCount = 0;
       var lastCommandId = "";
       var deviceStatusLabel = "";
+      var awaitingReplyId = "";
+      var awaitingUntilMs = 0;
       var pollTimer = null;
       var stopped = false;
 
@@ -221,6 +226,15 @@ export function renderAppChatBridgeWidgetHtml(): string {
         ].join("\\n");
       }
 
+      function isFreshCommand(cmd) {
+        if (!cmd || typeof cmd.created_at !== "string" || !cmd.created_at.trim()) return false;
+        var raw = cmd.created_at.trim();
+        var iso = raw.indexOf("T") === -1 && raw.indexOf(" ") !== -1 ? raw.replace(" ", "T") + "Z" : raw;
+        var ts = Date.parse(iso);
+        if (!isFinite(ts)) return false;
+        return Date.now() - ts <= FRESH_MOUNT_WINDOW_MS;
+      }
+
       async function processPayload(raw) {
         var data = extractPayload(raw);
         if (!data) {
@@ -246,6 +260,49 @@ export function renderAppChatBridgeWidgetHtml(): string {
           }
         }
         var pending = Array.isArray(data.pending_commands) ? data.pending_commands : [];
+        if (awaitingReplyId) {
+          var stillPending = false;
+          for (var p = 0; p < pending.length; p++) {
+            if (pending[p] && pending[p].command_id === awaitingReplyId) {
+              stillPending = true;
+              break;
+            }
+          }
+          if (seenIds.has(awaitingReplyId) || !stillPending) {
+            awaitingReplyId = "";
+            awaitingUntilMs = 0;
+          }
+        }
+
+        if (!baselineEstablished) {
+          var newestFreshId = "";
+          for (var b = 0; b < pending.length; b++) {
+            var bCmd = pending[b];
+            if (!bCmd || typeof bCmd !== "object") continue;
+            var bCid = typeof bCmd.command_id === "string" ? bCmd.command_id.trim() : "";
+            var bText = typeof bCmd.text === "string" ? bCmd.text.trim() : "";
+            var bSt = typeof bCmd.status === "string" ? bCmd.status : "waiting";
+            if (!bCid) continue;
+            if (!seenIds.has(bCid) && bText && (bSt === "queued" || bSt === "waiting" || bSt === "dispatched") && isFreshCommand(bCmd)) {
+              if (newestFreshId) seenIds.add(newestFreshId);
+              newestFreshId = bCid;
+            } else {
+              seenIds.add(bCid);
+            }
+          }
+          baselineEstablished = true;
+          persistSeen();
+          if (!newestFreshId) {
+            setUi(
+              "active",
+              deviceStatusLabel ? "MCP Code chat bridge Ready (" + deviceStatusLabel + ")" : "MCP Code chat bridge Ready",
+              "Ready — listening for new desktop messages while this widget stays open.",
+              ""
+            );
+            return true;
+          }
+        }
+
         for (var i = 0; i < pending.length; i++) {
           var cmd = pending[i];
           if (!cmd || typeof cmd !== "object") continue;
@@ -256,15 +313,16 @@ export function renderAppChatBridgeWidgetHtml(): string {
           if (st !== "queued" && st !== "waiting" && st !== "dispatched") continue;
           if (seenIds.has(cid)) continue;
 
-          seenIds.add(cid);
-          persistSeen();
-
           var oa = window.openai;
           if (!oa || typeof oa.sendFollowUpMessage !== "function") {
             setUi("error", "ChatGPT bridge unavailable", "window.openai.sendFollowUpMessage is not available in this host.", "Cannot forward message " + cid + ".");
-            return;
+            return true;
           }
           await oa.sendFollowUpMessage({ prompt: buildPrompt({ command_id: cid, text: text }) });
+          seenIds.add(cid);
+          persistSeen();
+          awaitingReplyId = cid;
+          awaitingUntilMs = Date.now() + AWAIT_REPLY_INTERVAL_MS;
           forwardedCount += 1;
           lastCommandId = cid;
           setUi(
@@ -273,6 +331,7 @@ export function renderAppChatBridgeWidgetHtml(): string {
             "Forwarded " + forwardedCount + " message" + (forwardedCount === 1 ? "" : "s") + " (last: " + lastCommandId + "). Active only while this widget stays open.",
             ""
           );
+          break;
         }
         return true;
       }
@@ -289,13 +348,15 @@ export function renderAppChatBridgeWidgetHtml(): string {
         if (stopped || inFlight) return;
         if (document.visibilityState === "hidden") {
           setUi("paused", "Bridge paused (tab hidden)", "Polling resumes automatically when this ChatGPT tab is visible.", "");
-          scheduleNext(POLL_INTERVAL_MS);
+          var nextNormalDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
+          scheduleNext(nextNormalDelay);
           return;
         }
         var oa = window.openai;
         if (!oa || typeof oa.callTool !== "function") {
           setUi("error", "Waiting for ChatGPT bridge", "window.openai.callTool is not available yet.", "");
-          scheduleNext(POLL_INTERVAL_MS);
+          var nextNormalDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
+          scheduleNext(nextNormalDelay);
           return;
         }
         inFlight = true;
@@ -308,12 +369,13 @@ export function renderAppChatBridgeWidgetHtml(): string {
           if (!lastCommandId) {
             setUi(
               "active",
-              deviceStatusLabel ? "MCP Code chat bridge (" + deviceStatusLabel + ")" : "MCP Code chat bridge active",
-              "Listening for desktop messages every " + (POLL_INTERVAL_MS / 1000).toFixed(1) + "s while this widget stays open.",
+              deviceStatusLabel ? "MCP Code chat bridge Ready (" + deviceStatusLabel + ")" : "MCP Code chat bridge Ready",
+              "Ready — listening for new desktop messages every " + (POLL_INTERVAL_MS / 1000).toFixed(1) + "s while this widget stays open.",
               ""
             );
           }
-          scheduleNext(POLL_INTERVAL_MS);
+          var nextNormalDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
+          scheduleNext(nextNormalDelay);
         } catch (err) {
           consecutiveErrors += 1;
           var msg = err && err.message ? err.message : String(err || "Unknown error");
@@ -362,7 +424,8 @@ export function renderAppChatBridgeWidgetHtml(): string {
           if (!hadChatPayload) {
             void pollOnce();
           } else {
-            scheduleNext(POLL_INTERVAL_MS);
+            var nextNormalDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
+          scheduleNext(nextNormalDelay);
           }
         });
       } else {

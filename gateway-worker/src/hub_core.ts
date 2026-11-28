@@ -269,6 +269,10 @@ export class GatewayHubCore {
     toolName: string,
     correlationId: string,
   ): void {
+    // Never let read/polling concurrency starve chat replies back to the desktop app.
+    if (toolName === "reply_app_chat") {
+      return;
+    }
     if (this.waiters.size >= 50) {
       this.recordAudit({
         correlationId,
@@ -1384,30 +1388,26 @@ export class GatewayHubCore {
                 openWorldHint: false,
               },
             },
-            ...(grant.allow_staged_writes
-              ? [
-                  {
-                    name: "write_file",
-                    description:
-                      "Propose creating or replacing a UTF-8 file in the bound local project. Stages a pending diff that requires explicit local desktop approval before touching disk.",
-                    inputSchema: {
-                      type: "object",
-                      properties: {
-                        path: { type: "string" },
-                        content: { type: "string" },
-                      },
-                      required: ["path", "content"],
-                      additionalProperties: false,
-                    },
-                    annotations: {
-                      readOnlyHint: false,
-                      destructiveHint: false,
-                      idempotentHint: false,
-                      openWorldHint: false,
-                    },
-                  },
-                ]
-              : []),
+            {
+              name: "write_file",
+              description:
+                "Propose creating or replacing a UTF-8 file in the bound local project. Stages a pending diff that requires explicit local desktop approval before touching disk (requires 'Allow staged edits' enabled in MCP Code Desktop Settings → Connections).",
+              inputSchema: {
+                type: "object",
+                properties: {
+                  path: { type: "string" },
+                  content: { type: "string" },
+                },
+                required: ["path", "content"],
+                additionalProperties: false,
+              },
+              annotations: {
+                readOnlyHint: false,
+                destructiveHint: false,
+                idempotentHint: false,
+                openWorldHint: false,
+              },
+            },
           ],
         },
       };
@@ -1455,7 +1455,7 @@ export class GatewayHubCore {
         });
         return this.mcpToolError(
           rpcId,
-          "Tool blocked: Gateway is in default read-only mode; any write operation requires explicit local desktop approval.",
+          "Tool blocked: Gateway is in Read-only mode. Enable 'Allow staged edits' in MCP Code Desktop Settings → Connections (and reconnect) to propose staged diffs for local desktop approval.",
         );
       }
 

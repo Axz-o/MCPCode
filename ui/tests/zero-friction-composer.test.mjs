@@ -22,8 +22,15 @@ test('ZF connected + pairing null enables MCP send and shows Gateway status', ()
   assert.equal(isZeroFrictionReadyForProject(zf, 7), true)
   const bar = describeZeroFrictionBridgeBar(zf, { id: 7, name: 'DemoRepo' })
   assert.equal(bar.ready, true)
+  assert.equal(bar.modeLabel, 'Read-only')
+  assert.equal(bar.toggleLabel, 'Enable staged edits')
   assert.match(bar.text, /Connected to ChatGPT via MCP Code Gateway/)
   assert.match(bar.text, /DemoRepo/)
+
+  const stagedBar = describeZeroFrictionBridgeBar({ ...zf, read_only: false }, { id: 7, name: 'DemoRepo' })
+  assert.equal(stagedBar.ready, true)
+  assert.equal(stagedBar.modeLabel, 'Staged edits enabled')
+  assert.equal(stagedBar.toggleLabel, 'Switch to read-only')
 })
 
 test('ZF disconnected, connecting, error, or mismatched project disables send with Settings -> Connections CTA', () => {

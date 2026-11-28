@@ -203,80 +203,98 @@ test("MCP server exposes widget resource and read_app_chat OpenAI Apps metadata"
   assert.equal((badRead.error as Record<string, unknown>).code, -32602);
 });
 
-test("widget polls read_app_chat, deduplicates by command_id, and builds follow-up prompt without loops", async () => {
+test("widget establishes baseline without replaying old backlog, forwards 1 command at a time, and retries failed sendFollowUpMessage", async () => {
   const prompt = buildAppChatFollowUpPrompt({ command_id: "cmd_abc", text: "Explain src/index.ts" });
   assert.match(prompt, /cmd_abc/);
   assert.match(prompt, /Explain src\/index\.ts/);
   assert.match(prompt, /reply_app_chat/);
 
   let pollIndex = 0;
+  let failNextSend = false;
   const forwarded: string[] = [];
-  const toolCalls: string[] = [];
 
   const responses = [
+    // Poll 0 (baseline): old backlog from 2026-11-21 -> MUST NOT be forwarded
     {
       structuredContent: {
         project_id: 1,
         pending_commands: [
-          { command_id: "cmd_1", text: "First question", status: "waiting" },
-          { command_id: "cmd_already_replied", text: "Old question", status: "waiting" },
+          { command_id: "cmd_old_1", text: "Old Nov 21 msg", status: "waiting", created_at: "2026-11-21 10:00:00" },
+          { command_id: "cmd_old_2", text: "Another old msg", status: "waiting", created_at: "2026-11-21 11:00:00" },
         ],
-        messages: [{ role: "assistant", content: "Done", command_id: "cmd_already_replied" }],
-      },
-    },
-    {
-      structuredContent: {
-        project_id: 1,
-        pending_commands: [{ command_id: "cmd_1", text: "First question", status: "waiting" }],
         messages: [],
       },
     },
+    // Poll 1: two new commands appear -> forward ONLY 1st (cmd_new_1), and fail sendFollowUpMessage to test retry
     {
       structuredContent: {
         project_id: 1,
         pending_commands: [
-          { command_id: "cmd_1", text: "First question", status: "waiting" },
-          { command_id: "cmd_2", text: "Second question", status: "queued" },
+          { command_id: "cmd_old_1", text: "Old Nov 21 msg", status: "waiting", created_at: "2026-11-21 10:00:00" },
+          { command_id: "cmd_new_1", text: "First new question", status: "queued" },
+          { command_id: "cmd_new_2", text: "Second new question", status: "queued" },
         ],
         messages: [],
+      },
+    },
+    // Poll 2 (retry): cmd_new_1 was NOT marked seen on error, so it retries and succeeds; cmd_new_2 still waits
+    {
+      structuredContent: {
+        project_id: 1,
+        pending_commands: [
+          { command_id: "cmd_new_1", text: "First new question", status: "waiting" },
+          { command_id: "cmd_new_2", text: "Second new question", status: "queued" },
+        ],
+        messages: [],
+      },
+    },
+    // Poll 3: cmd_new_1 replied, cmd_new_2 forwarded once
+    {
+      structuredContent: {
+        project_id: 1,
+        pending_commands: [{ command_id: "cmd_new_2", text: "Second new question", status: "waiting" }],
+        messages: [{ role: "assistant", content: "Reply 1", command_id: "cmd_new_1" }],
       },
     },
   ];
 
   const harness = createWidgetHarness({
-    initialToolOutput: {
-      pending_commands: [{ command_id: "cmd_init", text: "Initial message", status: "waiting" }],
-      messages: [],
-    },
-    callTool: async (name) => {
-      toolCalls.push(name);
+    callTool: async () => {
       const idx = Math.min(pollIndex, responses.length - 1);
       pollIndex += 1;
       return responses[idx];
     },
     sendFollowUpMessage: async ({ prompt: p }) => {
+      if (failNextSend) {
+        failNextSend = false;
+        throw new Error("temporary send failure");
+      }
       forwarded.push(p);
     },
   });
 
+  // Poll 0 (baseline on mount): backlog ignored, status Ready
   await harness.flushMicrotasks();
+  assert.equal(forwarded.length, 0);
+  assert.match(harness.elements["status-text"].textContent, /Ready/);
+
+  // Poll 1: sendFollowUpMessage fails -> NOT marked seen, error shown
+  failNextSend = true;
+  await harness.runNextTimer();
+  assert.equal(forwarded.length, 0);
+  assert.equal(harness.elements["error-box"].hidden, false);
+
+  // Poll 2: retries cmd_new_1 and succeeds (1 command at a time, cmd_new_2 not sent yet)
+  await harness.runNextTimer();
   assert.equal(forwarded.length, 1);
-  assert.match(forwarded[0], /cmd_init/);
+  assert.match(forwarded[0], /cmd_new_1/);
+  const activeTimers = harness.timers.filter((t) => !t.cleared);
+  assert.equal(activeTimers[activeTimers.length - 1].delay, 10000);
 
-  // Poll 1: forwards cmd_1, skips cmd_already_replied
-  await harness.runNextTimer();
-  assert.deepEqual(toolCalls, ["read_app_chat"]);
-  assert.equal(forwarded.length, 2);
-  assert.match(forwarded[1], /cmd_1/);
-
-  // Poll 2: cmd_1 still pending -> deduplicated, not sent again
+  // Poll 3: cmd_new_1 replied, cmd_new_2 now forwarded once
   await harness.runNextTimer();
   assert.equal(forwarded.length, 2);
-
-  // Poll 3: cmd_2 appears -> forwarded once, cmd_1 still skipped
-  await harness.runNextTimer();
-  assert.equal(forwarded.length, 3);
-  assert.match(forwarded[2], /cmd_2/);
+  assert.match(forwarded[1], /cmd_new_2/);
 
   harness.triggerPageHide();
 });
@@ -291,7 +309,9 @@ test("widget mounted from device_status shows status and auto-polls read_app_cha
       return {
         structuredContent: {
           project_id: 1,
-          pending_commands: [{ command_id: "cmd_from_status", text: "Hello from app", status: "queued" }],
+          pending_commands: [
+            { command_id: "cmd_from_status", text: "Hello from app", status: "queued", created_at: new Date().toISOString() },
+          ],
           messages: [],
         },
       };
@@ -332,7 +352,7 @@ test("E2E: Gateway read_app_chat -> widget follow-up contract -> reply_app_chat"
     HMAC_SECRET: "test-hmac-secret-at-least-32-chars-long-0001",
   });
 
-  let relayMode: "read" | "reply" = "read";
+  let relayMode: "baseline" | "read" | "reply" = "baseline";
   const desktopMessages: Array<{ role: string; content: string; command_id: string }> = [];
   let core!: GatewayHubCore;
   core = new GatewayHubCore(
@@ -406,8 +426,11 @@ test("E2E: Gateway read_app_chat -> widget follow-up contract -> reply_app_chat"
     },
   });
 
-  // 1. Widget polls read_app_chat immediately on mount via Gateway and triggers follow-up
+  // 1. Baseline poll on mount sees no pending commands, then desktop sends cmd_e2e_1 -> next poll triggers follow-up
   await harness.flushMicrotasks();
+  assert.equal(forwardedPrompts.length, 0);
+  relayMode = "read";
+  await harness.runNextTimer();
   assert.equal(forwardedPrompts.length, 1);
   assert.match(forwardedPrompts[0], /cmd_e2e_1/);
   assert.match(forwardedPrompts[0], /Summarize README\.md/);
@@ -435,4 +458,128 @@ test("E2E: Gateway read_app_chat -> widget follow-up contract -> reply_app_chat"
   assert.equal(desktopMessages.length, 1);
   assert.equal(desktopMessages[0].content, "README summary ready.");
   harness.triggerPageHide();
+});
+
+test("reply_app_chat succeeds even when 2 read calls occupy user/device concurrency limits", async () => {
+  const sql = makeSqliteAdapter();
+  const config = parseGatewayConfig({
+    ENVIRONMENT: "development",
+    HMAC_SECRET: "test-hmac-secret-at-least-32-chars-long-0001",
+    MAX_CONCURRENT_PER_USER: "2",
+    MAX_CONCURRENT_PER_DEVICE: "2",
+  });
+  let core!: GatewayHubCore;
+  core = new GatewayHubCore(
+    sql as never,
+    config,
+    () => 1_700_000_000_000,
+    (deviceId, cmd) => {
+      if (cmd.tool_name === "reply_app_chat") {
+        queueMicrotask(async () => {
+          await core.submitCommandResult(
+            deviceId,
+            "ticket_conc",
+            cmd.cmd_id,
+            { ok: true, result: { ok: true, command_id: cmd.arguments.command_id, status: "completed" } },
+            "corr_reply",
+          );
+        });
+      }
+      return true;
+    },
+    () => true,
+  );
+  core.ensureSchema();
+  const { sha256Hex } = await import("../src/crypto.ts");
+  sql.exec(
+    `INSERT INTO devices (device_id, owner_user_id, label, public_key_b64, ticket_sha256, ticket_expires_at_ms, allow_staged_writes, last_seen_ms)
+     VALUES ('dev_c', 'user_c', 'Desktop', 'pk', ?, 1800000000000, 0, 1700000000000)`,
+    await sha256Hex("ticket_conc"),
+  );
+  const grant = { user_id: "user_c", device_id: "dev_c", allow_staged_writes: false };
+
+  // Two in-flight read calls occupy concurrency limit=2
+  const read1 = core.handleMcpRpc(grant, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "read_file", arguments: { path: "a.txt" } } }, "1.2.3.4", "c1", 200);
+  const read2 = core.handleMcpRpc(grant, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "read_file", arguments: { path: "b.txt" } } }, "1.2.3.4", "c2", 200);
+
+  // A 3rd read_file must be rejected with 429
+  await assert.rejects(
+    () => core.handleMcpRpc(grant, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "read_file", arguments: { path: "c.txt" } } }, "1.2.3.4", "c3", 200),
+    (err: unknown) => (err as { status?: number }).status === 429,
+  );
+
+  // reply_app_chat MUST still succeed!
+  const replyRes = (await core.handleMcpRpc(
+    grant,
+    { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "reply_app_chat", arguments: { command_id: "cmd_99", text: "Hi!" } } },
+    "1.2.3.4",
+    "c4",
+    200,
+  )) as Record<string, unknown>;
+  assert.equal((replyRes.result as Record<string, unknown>).isError, false);
+  await Promise.allSettled([read1, read2]);
+});
+
+test("write_file is advertised in both modes, rejected in read-only, and succeeds pending when enabled", async () => {
+  const sql = makeSqliteAdapter();
+  const config = parseGatewayConfig({
+    ENVIRONMENT: "development",
+    HMAC_SECRET: "test-hmac-secret-at-least-32-chars-long-0001",
+  });
+  let core!: GatewayHubCore;
+  core = new GatewayHubCore(
+    sql as never,
+    config,
+    () => 1_700_000_000_000,
+    (deviceId, cmd) => {
+      if (cmd.tool_name === "write_file") {
+        queueMicrotask(async () => {
+          await core.submitCommandResult(
+            deviceId,
+            "ticket_w",
+            cmd.cmd_id,
+            { ok: true, result: { status: "pending_local_approval", change_id: 1, path: cmd.arguments.path } },
+            "corr_w",
+          );
+        });
+      }
+      return true;
+    },
+    () => true,
+  );
+  core.ensureSchema();
+  const { sha256Hex } = await import("../src/crypto.ts");
+  sql.exec(
+    `INSERT INTO devices (device_id, owner_user_id, label, public_key_b64, ticket_sha256, ticket_expires_at_ms, allow_staged_writes, last_seen_ms)
+     VALUES ('dev_w', 'user_w', 'Desktop', 'pk', ?, 1800000000000, 0, 1700000000000)`,
+    await sha256Hex("ticket_w"),
+  );
+
+  const readOnlyGrant = { user_id: "user_w", device_id: "dev_w", allow_staged_writes: false };
+  const listRo = (await core.handleMcpRpc(readOnlyGrant, { jsonrpc: "2.0", id: 1, method: "tools/list" }, "1.2.3.4", "w1")) as Record<string, unknown>;
+  const roTools = ((listRo.result as Record<string, unknown>).tools as Array<Record<string, unknown>>).map((t) => t.name);
+  assert.ok(roTools.includes("write_file"));
+
+  const callRo = (await core.handleMcpRpc(
+    readOnlyGrant,
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "write_file", arguments: { path: "notes.txt", content: "hi" } } },
+    "1.2.3.4",
+    "w2",
+  )) as Record<string, unknown>;
+  assert.equal((callRo.result as Record<string, unknown>).isError, true);
+  assert.match(String(((callRo.result as Record<string, unknown>).content as Array<Record<string, unknown>>)[0].text), /Allow staged edits/);
+
+  const stagedGrant = { user_id: "user_w", device_id: "dev_w", allow_staged_writes: true };
+  const listStaged = (await core.handleMcpRpc(stagedGrant, { jsonrpc: "2.0", id: 3, method: "tools/list" }, "1.2.3.4", "w3")) as Record<string, unknown>;
+  const stagedTools = ((listStaged.result as Record<string, unknown>).tools as Array<Record<string, unknown>>).map((t) => t.name);
+  assert.ok(stagedTools.includes("write_file"));
+
+  const callStaged = (await core.handleMcpRpc(
+    stagedGrant,
+    { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "write_file", arguments: { path: "notes.txt", content: "hi" } } },
+    "1.2.3.4",
+    "w4",
+  )) as Record<string, unknown>;
+  assert.equal((callStaged.result as Record<string, unknown>).isError, false);
+  assert.equal(((callStaged.result as Record<string, unknown>).structuredContent as Record<string, unknown>).status, "pending_local_approval");
 });

@@ -1427,6 +1427,9 @@ export default function AuroraApp() {
                   onSend={sendMessage}
                   onOpenProviders={() => openSettings('connections')}
                   onOpenConnections={() => openSettings('connections')}
+                  onToggleStagedWrites={allow => {
+                    if (projectId !== null) void connectZeroFriction(projectId, allow)
+                  }}
                   onLoadDiff={id => void loadDiff(id)}
                   onApproveChange={id => void approveChange(id)}
                   onRejectChange={id => void rejectChange(id)}
