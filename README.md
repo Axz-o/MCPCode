@@ -8,7 +8,7 @@
 
 [![CI](https://github.com/Axz-o/MCPCode/actions/workflows/tests.yml/badge.svg)](https://github.com/Axz-o/MCPCode/actions/workflows/tests.yml)
 [![Website](https://github.com/Axz-o/MCPCode/actions/workflows/deploy-website.yml/badge.svg)](https://github.com/Axz-o/MCPCode/actions/workflows/deploy-website.yml)
-[![Release](https://img.shields.io/badge/release-v0.2.0-10b981?style=flat-square)](https://github.com/Axz-o/MCPCode/releases/tag/v0.2.0)
+[![Release](https://img.shields.io/badge/release-v0.3.0-10b981?style=flat-square)](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0)
 [![Platform](https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/Axz-o/MCPCode/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6366f1?style=flat-square)](LICENSE)
 
@@ -18,24 +18,24 @@
 
 ---
 
-MCP Code pairs a native **Tauri v2** desktop shell (**Aurora UI**) with a local **Python Streamable HTTP MCP sidecar**. Add local repositories with per-project permissions, connect **ChatGPT Web** through a pairing code and Secure Tunnel (or switch to direct **API Mode**), inspect every line-level diff before touching disk, and accept or reject changes file by file.
+MCP Code pairs a native **Tauri v2** desktop shell (**Aurora UI**) for **Windows 11 x64** with a local **Python Streamable HTTP MCP sidecar** and **Zero Friction** Cloudflare Gateway connectivity. Add local repositories with per-project permissions, connect **ChatGPT Web** in seconds with a one-time pairing code (no tunnel or manual server setup required) or switch to direct **API Mode**, inspect every line-level diff before touching disk, and accept or reject changes file by file.
 
 > [!IMPORTANT]
-> **Approval-gated by default.** Newly added projects allow `read` access only. `edit`, `delete`, and `build` permissions must be enabled per project in **Settings → Approvals**, proposed edits pause in the review queue until you approve them, and build/test commands show the exact command before execution. See [Security](SECURITY.md) for details.
+> **Approval-gated by default.** Newly added projects and Zero Friction connections start in **Read-only** mode. Enabling **Allow staged edits** lets ChatGPT propose diffs via `write_file`, which always pause in the local review queue until you explicitly approve them on your desktop. See [Security](SECURITY.md) for details.
 
 ## Core Workflow
 
-1. **Pair ChatGPT (or use API Mode)** — Start **Local MCP** (`127.0.0.1:8765/mcp`) and **Secure Tunnel** in **Settings → Connections**, generate a pairing code, and link the **Connect to Mico** widget in ChatGPT Web (or connect an OpenAI, Anthropic, xAI, or Google Gemini API key).
-2. **Review Diffs** — Every proposed edit (`New`, `Edited`, `Deleted`) lands in the docked **Review changes** panel directly above the chat composer with `+`/`-` line counts and a unified line-by-line diff preview.
-3. **Approve Changes** — Accept or reject changes per file or all at once. Only approved writes touch disk, and every applied edit is logged to SQLite and attached to its Mico response.
+1. **Connect ChatGPT (Zero Friction) or use API Mode** — Select your project in **Settings → Connections** (default **Read-only**, or toggle **Allow staged edits**), click **Connect to ChatGPT**, add `https://mcp-code-gateway.axooff.workers.dev/mcp` in ChatGPT, and authorize with the one-time 12-character code. (Or configure an OpenAI, Anthropic, xAI, or Google Gemini key in **API Mode**.)
+2. **ChatGPT MCP Auto-Bridge (Active Widget)** — Once connected, the custom ChatGPT MCP widget polls `read_app_chat` while actively mounted in your open ChatGPT conversation and forwards new desktop messages automatically into the thread, returning replies via `reply_app_chat`. *(Auto-bridge requires the widget to remain mounted in an active, open ChatGPT conversation.)*
+3. **Review & Approve Staged Edits** — Every proposed edit (`New`, `Edited`, `Deleted`) lands in the docked **Review changes** panel directly above the chat composer with `+`/`-` line counts and a unified line-by-line diff preview. Only approved writes touch disk.
 
 ## Features
 
-- **Mico Chat (`MCP` & `API`)**: Dual-transport workspace supporting paired ChatGPT Web widgets over MCP as well as direct API providers (`OpenAI`, `Anthropic`, `xAI`, `Google Gemini`).
-- **Docked Diff Review**: Collapsible single-file and bulk **Accept** / **Reject** controls directly above the message composer, plus Markdown rendering in responses.
-- **Per-Project Permissions & Tasks**: Isolated `read`, `edit`, `delete`, and `build` toggles per repository, Python interpreter selection, and confirmed build/test runs.
-- **Quick Setup & Diagnostics**: Guided 4-step **Connect ChatGPT** flow in **Settings → Connections** with live `tunnel-client.exe` diagnostics and DPAPI credential storage.
-- **Aurora Desktop UI**: Dark and Light themes, customizable accent swatches and project icons, **Meet Mico** onboarding, and GitHub Releases update notifications.
+- **Zero Friction Gateway & Auto-Resume**: Outbound Ed25519-authenticated desktop relay with Windows DPAPI key/ticket storage, OAuth 2.1/PKCE + one-time pairing code, and automatic session resume across app restarts (while respecting device revocation).
+- **ChatGPT MCP Auto-Bridge Widget**: Custom `text/html+skybridge` widget with server-side atomic claim/lease (`5 min` TTL), deduplication, and `Check now` pickup while mounted in an active ChatGPT conversation.
+- **Staged Edits with Local Approval**: Explicit **Read-only** vs **Staged edits enabled** mode indicator and quick toggle; `write_file` proposals are staged in SQLite and never touch disk without local desktop approval.
+- **Smart Auto Update**: Built-in GitHub Releases version check and Tauri updater bundle/signature verification for seamless **Windows 11 x64** upgrades.
+- **Mico Chat (`MCP` & `API`) & Aurora UI**: Dual-transport workspace supporting ChatGPT MCP as well as direct API providers (`OpenAI`, `Anthropic`, `xAI`, `Google Gemini`), Dark/Light themes, and per-project permissions & tasks.
 
 ## Install
 

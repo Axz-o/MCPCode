@@ -1243,7 +1243,7 @@ export class GatewayHubCore {
             tools: { listChanged: false },
             resources: { listChanged: false, subscribe: false },
           },
-          serverInfo: { name: "mcp-code-zero-friction-gateway", version: "0.3.2" },
+          serverInfo: { name: "mcp-code-zero-friction-gateway", version: "0.3.0" },
         },
       };
     }

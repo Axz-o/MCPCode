@@ -4,6 +4,15 @@ All notable user-facing changes to **MCP Code** are documented in this file. Unr
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+### Added
+
+- **Zero Friction Gateway**: Permanent Cloudflare Workers Free Streamable HTTP MCP gateway (`https://mcp-code-gateway.axooff.workers.dev/mcp`) with OAuth 2.1/PKCE, one-time 12-character pairing codes, Ed25519 outbound desktop relay, Windows DPAPI secret storage, and automatic session resume across restarts (respecting revocation).
+- **ChatGPT MCP Auto-Bridge Widget**: Custom `text/html+skybridge` widget mounted on `device_status` and `read_app_chat` with server-side atomic claim/lease (`5 min` TTL) and `sendFollowUpMessage` forwarding while actively mounted in an open ChatGPT conversation.
+- **Staged Edits with Local Approval**: Default **Read-only** mode with explicit **Read-only** / **Staged edits enabled** indicator and quick toggle; `write_file` stages pending diffs for mandatory local desktop approval before touching disk.
+- **Smart Auto Update**: Signed Windows 11 x64 Tauri updater bundle support and in-app update verification.
+
 ## [0.2.0] - 2026-11-22
 
 ### Added
