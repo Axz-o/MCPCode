@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, Copy, File, FileCode2, FileDiff, FileJson, FileText, Folder, KeyRound, Link2, RotateCcw, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronUp, File, FileCode2, FileDiff, FileJson, FileText, Folder, KeyRound, Link2, RotateCcw, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Liquid } from 'liquid-gooey'
 import { ThinkingOrb } from 'thinking-orbs'
 import { MicoAvatar } from '../MicoAvatar'
 import { DiffTable, parseUnifiedDiff } from './DiffReview'
+import { describeZeroFrictionBridgeBar, isBridgeWaitTimedOut, isZeroFrictionReadyForProject } from './mcpBridgeState'
+import type { ZeroFrictionStatus } from '../api'
 import type {
   AuroraChange, AuroraMessage, AuroraProject, ChatStatus, MicoBridgeStatus, MicoCommand, UndoActionState
 } from './data'
@@ -294,13 +296,6 @@ function AssistantBubble({
       </Liquid.Item>
     </Liquid>
   )
-}
-
-function isBridgeWaitTimedOut(command: MicoCommand | null, nowMs: number): boolean {
-  if (!command) return false
-  if (command.status !== 'waiting' && command.status !== 'dispatched') return false
-  const ts = Date.parse(`${(command.updated_at || command.created_at).replace(' ', 'T')}Z`)
-  return Number.isFinite(ts) && nowMs - ts >= 45_000
 }
 
 function fileIconFor(path: string) {
@@ -839,8 +834,8 @@ function MessageComposer({
         <button
           type="button"
           className="aurora-composer-send"
-          aria-label={canSend ? 'Send message' : (chatTransport === 'mcp' ? 'Connect ChatGPT widget to send' : 'Configure an AI provider key in Settings')}
-          title={canSend ? 'Send message (Enter)' : (chatTransport === 'mcp' ? 'Connect ChatGPT widget to send' : 'Configure an AI provider key in Settings')}
+          aria-label={canSend ? 'Send message' : (chatTransport === 'mcp' ? 'Connect ChatGPT in Settings → Connections to send' : 'Configure an AI provider key in Settings')}
+          title={canSend ? 'Send message (Enter)' : (chatTransport === 'mcp' ? 'Connect ChatGPT in Settings → Connections to send' : 'Configure an AI provider key in Settings')}
           disabled={!canSend}
           onClick={() => void submit()}
         >
@@ -857,6 +852,7 @@ export function ConversationView({
   chatStatus,
   chatTransport,
   micoBridge,
+  zeroFriction = null,
   pendingChanges,
   approvedChanges,
   undoStates,
@@ -875,9 +871,8 @@ export function ConversationView({
   onSaveScrollTop,
   onDraft,
   onSend,
-  onCreateMicoPairing,
-  onRevokeMicoPairing,
   onOpenProviders,
+  onOpenConnections,
   onLoadDiff,
   onApproveChange,
   onRejectChange,
@@ -893,6 +888,7 @@ export function ConversationView({
   chatStatus: ChatStatus | null
   chatTransport: 'mcp' | 'api'
   micoBridge: MicoBridgeStatus | null
+  zeroFriction?: ZeroFrictionStatus | null
   pendingChanges: AuroraChange[]
   approvedChanges: AuroraChange[]
   undoStates: Record<number, UndoActionState>
@@ -911,9 +907,8 @@ export function ConversationView({
   onSaveScrollTop: (projectId: number, scrollTop: number, nearBottom: boolean) => void
   onDraft: (value: string) => void
   onSend: (text: string) => Promise<boolean>
-  onCreateMicoPairing: () => void
-  onRevokeMicoPairing: () => void
   onOpenProviders: () => void
+  onOpenConnections?: () => void
   onLoadDiff: (changeId: number) => void
   onApproveChange: (changeId: number) => void
   onRejectChange: (changeId: number) => void
@@ -933,13 +928,12 @@ export function ConversationView({
   const [showScrollBtn, setShowScrollBtn] = useState(false)
   const historyAssistantIdsRef = useRef<Set<number>>(new Set())
   const historyInitializedForRef = useRef<number | null>(null)
-  const [codeCopied, setCodeCopied] = useState(false)
   const [nowMs, setNowMs] = useState(() => Date.now())
-  const pairing = micoBridge?.pairing ?? null
-  const bridgePaired = pairing?.status === 'paired'
+  const bridgeBar = describeZeroFrictionBridgeBar(zeroFriction, project)
+  const bridgePaired = isZeroFrictionReadyForProject(zeroFriction, project?.id)
   const commandById = new Map((micoBridge?.commands ?? []).map(cmd => [cmd.id, cmd]))
   const hasWaitingBridge = (micoBridge?.commands ?? []).some(
-    cmd => cmd.pairing_id !== null && (cmd.status === 'waiting' || cmd.status === 'dispatched')
+    cmd => cmd.status === 'waiting' || cmd.status === 'dispatched'
   )
   useEffect(() => {
     if (!hasWaitingBridge) return
@@ -968,13 +962,6 @@ export function ConversationView({
         !answeredCommandIds.has(cmd.id) &&
         !isBridgeWaitTimedOut(cmd, nowMs)
     ) ?? null
-
-  function copyPairingCode(code: string) {
-    void navigator.clipboard?.writeText(code).then(() => {
-      setCodeCopied(true)
-      window.setTimeout(() => setCodeCopied(false), 1600)
-    }).catch(() => {})
-  }
 
   useLayoutEffect(() => {
     const el = scroller.current
@@ -1167,47 +1154,17 @@ export function ConversationView({
               >
                 <div className="aurora-bridge-copy">
                   <Link2 size={14} />
-                  {bridgePaired ? (
-                    <span>
-                      Connected to <strong>chatgpt.com</strong> · project <strong>{project.name}</strong>
-                    </span>
-                  ) : pairing?.status === 'pending' ? (
-                    <span>
-                      Pairing code: <code className="aurora-bridge-code">{pairing.code}</code> · enter in the &ldquo;Connect to Mico&rdquo; widget on chatgpt.com
-                    </span>
-                  ) : (
-                    <span>Connect a regular chatgpt.com chat via the &ldquo;Connect to Mico&rdquo; widget</span>
-                  )}
+                  <span>{bridgeBar.text}</span>
                 </div>
                 <div className="aurora-bridge-actions">
-                  {pairing?.status === 'pending' && (
-                    <button
-                      type="button"
-                      className="aurora-btn-ghost"
-                      onClick={() => copyPairingCode(pairing.code)}
-                    >
-                      {codeCopied ? <Check size={13} /> : <Copy size={13} />}
-                      <span>{codeCopied ? 'Copied' : 'Copy code'}</span>
-                    </button>
-                  )}
                   <button
                     type="button"
-                    className="aurora-btn-secondary"
+                    className={bridgeBar.ready ? 'aurora-btn-ghost' : 'aurora-btn-secondary'}
                     disabled={actionBusy}
-                    onClick={onCreateMicoPairing}
+                    onClick={onOpenConnections ?? onOpenProviders}
                   >
-                    {bridgePaired || pairing?.status === 'pending' ? 'New code' : 'Connect ChatGPT'}
+                    {bridgeBar.actionLabel}
                   </button>
-                  {(bridgePaired || pairing?.status === 'pending') && (
-                    <button
-                      type="button"
-                      className="aurora-btn-ghost"
-                      disabled={actionBusy}
-                      onClick={onRevokeMicoPairing}
-                    >
-                      Disconnect
-                    </button>
-                  )}
                 </div>
               </motion.div>
             ) : (

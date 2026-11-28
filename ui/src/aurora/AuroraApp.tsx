@@ -18,6 +18,7 @@ import {
   ProjectPopover, UpdatePopover, WorkspaceInspector, WorkspaceSidebar
 } from './AuroraPanels'
 import { ConversationView } from './ConversationView'
+import { isZeroFrictionReadyForProject } from './mcpBridgeState'
 import { AuroraTooltipLayer } from './AuroraTooltip'
 import { OnboardingFlow } from './OnboardingFlow'
 import { ProjectContextMenu, type ProjectMenuState } from './ProjectContextMenu'
@@ -550,34 +551,6 @@ export default function AuroraApp() {
     }
   }
 
-  async function createMicoPairing(): Promise<void> {
-    if (projectId === null) return
-    setActionBusy(true)
-    try {
-      await call('mico_create_pairing', { project_id: projectId })
-      const bridge = await call<MicoBridgeStatus>('mico_bridge_status', { project_id: projectId })
-      setMicoBridge(bridge)
-    } catch (cause) {
-      setHistoryError(`Failed to generate pairing code: ${String(cause)}`)
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
-  async function revokeMicoPairing(): Promise<void> {
-    if (projectId === null) return
-    setActionBusy(true)
-    try {
-      await call('mico_revoke_pairing', { project_id: projectId })
-      const bridge = await call<MicoBridgeStatus>('mico_bridge_status', { project_id: projectId })
-      setMicoBridge(bridge)
-    } catch (cause) {
-      setHistoryError(`Failed to disconnect widget: ${String(cause)}`)
-    } finally {
-      setActionBusy(false)
-    }
-  }
-
   async function renameProject(targetProjectId: number, name: string): Promise<void> {
     await call('rename_project', { project_id: targetProjectId, name })
     await refresh()
@@ -608,9 +581,9 @@ export default function AuroraApp() {
   }
 
   async function sendMessage(text: string): Promise<boolean> {
-    const bridgePaired = micoBridge?.pairing?.status === 'paired'
+    const zfReady = isZeroFrictionReadyForProject(zeroFriction, projectId)
     if (projectId === null || busy) return false
-    if (chatTransport === 'mcp' ? !bridgePaired : !chatStatus?.configured) return false
+    if (chatTransport === 'mcp' ? !zfReady : !chatStatus?.configured) return false
     const targetId = projectId
     const optimisticId = -Date.now()
     const baseMessages = historyCacheRef.current.get(targetId) ?? []
@@ -1428,6 +1401,7 @@ export default function AuroraApp() {
                   chatStatus={chatStatus}
                   chatTransport={chatTransport}
                   micoBridge={micoBridge}
+                  zeroFriction={zeroFriction}
                   pendingChanges={pendingChanges}
                   approvedChanges={approvedChanges}
                   undoStates={undoStates}
@@ -1451,9 +1425,8 @@ export default function AuroraApp() {
                     if (projectId !== null) setDrafts(current => ({ ...current, [projectId]: nextDraft }))
                   }}
                   onSend={sendMessage}
-                  onCreateMicoPairing={() => void createMicoPairing()}
-                  onRevokeMicoPairing={() => void revokeMicoPairing()}
                   onOpenProviders={() => openSettings('connections')}
+                  onOpenConnections={() => openSettings('connections')}
                   onLoadDiff={id => void loadDiff(id)}
                   onApproveChange={id => void approveChange(id)}
                   onRejectChange={id => void rejectChange(id)}
