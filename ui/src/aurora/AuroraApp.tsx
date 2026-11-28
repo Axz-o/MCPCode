@@ -505,6 +505,7 @@ export default function AuroraApp() {
 
   async function connectZeroFriction(targetProjectId: number, allowStagedWrites = false): Promise<void> {
     setActionBusy(true)
+    setError(null)
     setActionNotice('Connecting to ChatGPT…')
     try {
       const next = await call<ZeroFrictionStatus>('zf_connect', {
@@ -1314,6 +1315,7 @@ export default function AuroraApp() {
                 diffs={diffs}
                 actionBusy={actionBusy}
                 actionNotice={actionNotice}
+                error={error}
                 onTheme={value => setAppearance(current => ({ ...current, theme: value }))}
                 onAccent={value => setAppearance(current => ({ ...current, accent: value }))}
                 onReducedMotion={value => setAppearance(current => ({ ...current, reducedMotion: value }))}

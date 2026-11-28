@@ -65,3 +65,59 @@ def test_desktop_bridge_zf_status_connect_new_code_disconnect(monkeypatch):
             assert disconnected["pairing_code"] is None
         finally:
             bridge.close()
+
+
+def test_zf_connect_falls_back_when_default_port_is_occupied(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    service = Service(Store(tmp_path / "state.db"))
+    project_id = int(service.add_project(str(project))["id"])
+    bridge = DesktopBridge(service)
+    started_ports: list[int] = []
+
+    class FakeAgent:
+        connection_state = "connected"
+        allow_staged_writes = False
+
+        def __init__(self, **kwargs):
+            self.allow_staged_writes = bool(kwargs.get("allow_staged_writes"))
+
+        async def start(self):
+            return None
+
+        async def request_pairing_code(self, *, ttl_seconds: int = 300):
+            return {"code": "AAAA-BBBB-CCCC", "expires_in": ttl_seconds}
+
+        async def stop(self):
+            return None
+
+        async def disconnect(self):
+            return None
+
+    def fake_start_mcp(port: int):
+        started_ports.append(port)
+        if port == 8765:
+            raise RuntimeError("Local port 8765 is unavailable")
+        return {
+            "state": "running",
+            "port": port,
+            "endpoint": f"http://127.0.0.1:{port}/mcp",
+            "client_seen": False,
+            "error": None,
+        }
+
+    monkeypatch.setattr("mcp_code.ui_bridge.DesktopRelayAgent", FakeAgent)
+    monkeypatch.setattr(bridge, "status", lambda: {
+        "state": "stopped", "port": None, "endpoint": None,
+        "client_seen": False, "error": None,
+    })
+    monkeypatch.setattr(bridge, "start_mcp", fake_start_mcp)
+
+    try:
+        result = bridge.zf_connect(project_id)
+        assert result["pairing_code"] == "AAAA-BBBB-CCCC"
+        assert started_ports[0] == 8765
+        assert started_ports[1] != 8765
+        assert 1024 <= started_ports[1] <= 65535
+    finally:
+        bridge.close()

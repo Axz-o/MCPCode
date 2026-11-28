@@ -469,7 +469,18 @@ class DesktopBridge:
             self.service.store.permissions(project_id, can_edit=1)
         mcp_stat = self.status()
         if mcp_stat["state"] != "running":
-            mcp_stat = self.start_mcp(self.port or 8765)
+            preferred_port = self.port or 8765
+            try:
+                mcp_stat = self.start_mcp(preferred_port)
+            except RuntimeError as exc:
+                # Zero Friction only needs a private loopback endpoint. A stale MCP Code
+                # process or another local tool must not block the connection flow.
+                if "is unavailable" not in str(exc):
+                    raise
+                with socket.socket() as fallback:
+                    fallback.bind(("127.0.0.1", 0))
+                    fallback_port = int(fallback.getsockname()[1])
+                mcp_stat = self.start_mcp(fallback_port)
         endpoint = mcp_stat.get("endpoint") or f"http://127.0.0.1:{self.port or 8765}/mcp"
 
         self.zf_disconnect(revoke=False)

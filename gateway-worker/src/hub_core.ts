@@ -8,6 +8,11 @@ import {
   sha256Hex,
   verifyEd25519Signature,
 } from "./crypto.ts";
+import {
+  APP_CHAT_WIDGET_MIME_TYPE,
+  APP_CHAT_WIDGET_URI,
+  renderAppChatBridgeWidgetHtml,
+} from "./app_chat_widget.ts";
 import { isAllowedRedirectUri, isChatReplyToolAllowed, isReadOnlyToolAllowed, isStagedWriteToolAllowed, sanitizeToolArguments } from "./security.ts";
 import type { AuditDecision, AuditEntryInput, AuditRecord, GatewayConfig, SqlStorageLike } from "./types.ts";
 
@@ -1221,8 +1226,70 @@ export class GatewayHubCore {
         id: rpcId,
         result: {
           protocolVersion: "2025-03-26",
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "mcp-code-zero-friction-gateway", version: "0.3.0" },
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { listChanged: false, subscribe: false },
+          },
+          serverInfo: { name: "mcp-code-zero-friction-gateway", version: "0.3.2" },
+        },
+      };
+    }
+
+    if (method === "resources/list") {
+      return {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: {
+          resources: [
+            {
+              uri: APP_CHAT_WIDGET_URI,
+              name: "app_chat_bridge_widget",
+              title: "MCP Code App Chat Bridge",
+              description:
+                "Interactive ChatGPT widget that polls read_app_chat while mounted and forwards each new desktop message once via window.openai.sendFollowUpMessage.",
+              mimeType: APP_CHAT_WIDGET_MIME_TYPE,
+              _meta: {
+                "openai/widgetPrefersBorder": true,
+                "openai/widgetDescription":
+                  "Auto-forwards new MCP Code Desktop messages into the active ChatGPT conversation while mounted.",
+              },
+            },
+          ],
+        },
+      };
+    }
+
+    if (method === "resources/templates/list") {
+      return {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: {
+          resourceTemplates: [],
+        },
+      };
+    }
+
+    if (method === "resources/read") {
+      const params = (rpc.params ?? {}) as Record<string, unknown>;
+      const uri = String(params.uri ?? "");
+      if (uri !== APP_CHAT_WIDGET_URI) {
+        return {
+          jsonrpc: "2.0",
+          id: rpcId,
+          error: { code: -32602, message: `Unknown resource URI: ${uri}` },
+        };
+      }
+      return {
+        jsonrpc: "2.0",
+        id: rpcId,
+        result: {
+          contents: [
+            {
+              uri: APP_CHAT_WIDGET_URI,
+              mimeType: APP_CHAT_WIDGET_MIME_TYPE,
+              text: renderAppChatBridgeWidgetHtml(),
+            },
+          ],
         },
       };
     }
@@ -1285,6 +1352,12 @@ export class GatewayHubCore {
                 additionalProperties: false,
               },
               annotations: readAnnotations,
+              _meta: {
+                "openai/outputTemplate": APP_CHAT_WIDGET_URI,
+                "openai/widgetAccessible": true,
+                "openai/toolInvocation/invoking": "Checking MCP Code Desktop chat…",
+                "openai/toolInvocation/invoked": "MCP Code Desktop chat bridge active",
+              },
             },
             {
               name: "reply_app_chat",

@@ -17,14 +17,14 @@ function formatTime(value: string) {
 function commandStatusLabel(status: MicoCommand['status']): { label: string; tone: 'neutral' | 'ok' | 'warn' | 'err' } {
   switch (status) {
     case 'queued':
-      return { label: 'Sending…', tone: 'neutral' }
+      return { label: 'Queued', tone: 'neutral' }
     case 'dispatched':
     case 'waiting':
-      return { label: 'Sent', tone: 'neutral' }
+      return { label: 'Waiting for ChatGPT…', tone: 'neutral' }
     case 'awaiting_confirmation':
       return { label: 'Confirmation required', tone: 'warn' }
     case 'completed':
-      return { label: 'Replied', tone: 'ok' }
+      return { label: 'Completed', tone: 'ok' }
     case 'failed':
       return { label: 'Delivery failed', tone: 'err' }
   }
@@ -297,10 +297,10 @@ function AssistantBubble({
 }
 
 function isBridgeWaitTimedOut(command: MicoCommand | null, nowMs: number): boolean {
-  if (!command || command.pairing_id === null) return false
+  if (!command) return false
   if (command.status !== 'waiting' && command.status !== 'dispatched') return false
   const ts = Date.parse(`${(command.updated_at || command.created_at).replace(' ', 'T')}Z`)
-  return Number.isFinite(ts) && nowMs - ts >= 30_000
+  return Number.isFinite(ts) && nowMs - ts >= 45_000
 }
 
 function fileIconFor(path: string) {
@@ -718,8 +718,11 @@ function Message({
         : commandStatusLabel(command.status)
       : null
     const detailText = timedOut
-      ? 'Timed out (30s) — chatgpt.com did not invoke submit_mico_reply automatically in this turn. Select @MCPCode from the @ menu in chat to pull the reply.'
-      : command?.widget_detail
+      ? 'Timed out (45s) — ChatGPT did not reply yet. Auto-bridge works only while the MCP Code widget stays open in an active ChatGPT conversation.'
+      : command?.widget_detail ||
+        (command?.status === 'failed'
+          ? 'Delivery failed — check that ChatGPT is connected and the MCP Code widget is active in your conversation.'
+          : null)
     return (
       <article className="aurora-message aurora-message-user">
         <div className="aurora-message-content">

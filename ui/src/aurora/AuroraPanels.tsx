@@ -1421,6 +1421,7 @@ export function AuroraSettingsPage({
   diffs,
   actionBusy,
   actionNotice,
+  error,
   onTheme,
   onAccent,
   onReducedMotion,
@@ -1469,6 +1470,7 @@ export function AuroraSettingsPage({
   diffs: Record<number, string>
   actionBusy: boolean
   actionNotice: string | null
+  error: string | null
   onTheme: (value: 'dark' | 'light') => void
   onAccent: (value: AccentColor) => void
   onReducedMotion: (value: boolean) => void
@@ -1809,6 +1811,7 @@ export function AuroraSettingsPage({
 
         <div className="aurora-settings-page-body">
           {actionNotice && <p className="aurora-settings-notice" role="status">{actionNotice}</p>}
+          {error && <p className="aurora-settings-error" role="alert">{error}</p>}
           <AnimatePresence mode="popLayout" initial={false} custom={effectiveDirection}>
             {tab === 'appearance' && (
               <motion.div
@@ -2119,7 +2122,7 @@ export function AuroraSettingsPage({
                                   }
                                 }}
                               >
-                                Connect to ChatGPT
+                                {actionBusy ? 'Connecting…' : 'Connect to ChatGPT'}
                               </button>
                             )}
                           </div>
