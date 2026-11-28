@@ -27,6 +27,7 @@ from .service import Service
 from .chat import ChatRuntime
 from .tasks import TaskRunner, detect
 from .zero_friction import DEFAULT_GATEWAY_URL, DesktopRelayAgent, resolve_gateway_url
+from .zero_friction.desktop_agent import SecretStore
 
 MAX_REQUEST = 2_500_000
 MAX_INSTALLER_BYTES = 250 * 1024 * 1024
@@ -119,6 +120,7 @@ class DesktopBridge:
         self._zf_pairing_code: str | None = None
         self._zf_pairing_expires_at: float | None = None
         self._zf_error: str | None = None
+        self._zf_resume_attempted: bool = False
 
     def status(self) -> dict[str, Any]:
         running = bool(self.server and self.server_thread and self.server_thread.is_alive() and self.server.started)
@@ -412,9 +414,88 @@ class DesktopBridge:
             os.startfile(str(dest))  # type: ignore[attr-defined]
         return {"launched": True, "path": str(dest), "sha256": expected_sha256}
 
+    def _zf_secret_store(self) -> SecretStore:
+        return SecretStore(Path(self.service.store.path).with_name("zf_secrets.dpapi"))
+
+    def _clear_zf_persisted_session(self, store: SecretStore | None = None) -> None:
+        sec = store or self._zf_secret_store()
+        for key in ("zf_auto_reconnect", "zf_bound_project_id", "zf_allow_staged_writes"):
+            sec.delete(key)
+
+    def _ensure_zf_local_mcp_endpoint(self) -> str:
+        mcp_stat = self.status()
+        if mcp_stat["state"] != "running":
+            preferred_port = self.port or 8765
+            try:
+                mcp_stat = self.start_mcp(preferred_port)
+            except RuntimeError as exc:
+                # Zero Friction only needs a private loopback endpoint. A stale MCP Code
+                # process or another local tool must not block the connection flow.
+                if "is unavailable" not in str(exc):
+                    raise
+                with socket.socket() as fallback:
+                    fallback.bind(("127.0.0.1", 0))
+                    fallback_port = int(fallback.getsockname()[1])
+                mcp_stat = self.start_mcp(fallback_port)
+        return str(mcp_stat.get("endpoint") or f"http://127.0.0.1:{self.port or 8765}/mcp")
+
+    def _zf_maybe_resume(self) -> None:
+        with self._zf_lock:
+            if self._zf_agent is not None or self._zf_resume_attempted:
+                return
+            self._zf_resume_attempted = True
+
+        sec = self._zf_secret_store()
+        if sec.get("zf_auto_reconnect") != "1" or not sec.get("zf_relay_ticket"):
+            return
+        raw_pid = sec.get("zf_bound_project_id")
+        if not raw_pid or not raw_pid.isdigit():
+            self._clear_zf_persisted_session(sec)
+            return
+        project_id = int(raw_pid)
+        try:
+            self.service.store.project(project_id)
+        except Exception:
+            self._clear_zf_persisted_session(sec)
+            return
+
+        allow_staged = sec.get("zf_allow_staged_writes") == "1"
+        try:
+            endpoint = self._ensure_zf_local_mcp_endpoint()
+            loop = self._ensure_zf_loop()
+            agent = DesktopRelayAgent(
+                gateway_url=resolve_gateway_url(DEFAULT_GATEWAY_URL),
+                secret_store_path=Path(self.service.store.path).with_name("zf_secrets.dpapi"),
+                bound_project_id=project_id,
+                local_mcp_url=endpoint,
+                local_mcp_token=local_token(),
+                device_label="MCP Code Desktop",
+                protocol_mode="workers",
+                use_websocket=True,
+                allow_staged_writes=allow_staged,
+            )
+            asyncio.run_coroutine_threadsafe(agent.start(allow_transient_reconnect=True), loop).result(timeout=15.0)
+            with self._zf_lock:
+                self._zf_agent = agent
+                self._zf_project_id = project_id
+                self._zf_error = None
+        except Exception as exc:
+            if "revoked" in str(exc).lower():
+                self._clear_zf_persisted_session(sec)
+            with self._zf_lock:
+                self._zf_agent = None
+                self._zf_project_id = project_id
+                self._zf_error = str(exc)[:300]
+
     def zf_status(self) -> dict[str, Any]:
+        self._zf_maybe_resume()
         with self._zf_lock:
             agent = self._zf_agent
+            if agent is not None and agent.connection_state == "disconnected" and not agent.secret_store.get("zf_relay_ticket"):
+                # Device was revoked on the Gateway; clear persisted auto-reconnect and keep disconnected.
+                self._zf_agent = None
+                self._clear_zf_persisted_session(agent.secret_store)
+                agent = None
             project_id = self._zf_project_id
             pairing_code = self._zf_pairing_code
             expires_at = self._zf_pairing_expires_at
@@ -467,23 +548,9 @@ class DesktopBridge:
         self.service.store.project(project_id)
         if allow_staged_writes:
             self.service.store.permissions(project_id, can_edit=1)
-        mcp_stat = self.status()
-        if mcp_stat["state"] != "running":
-            preferred_port = self.port or 8765
-            try:
-                mcp_stat = self.start_mcp(preferred_port)
-            except RuntimeError as exc:
-                # Zero Friction only needs a private loopback endpoint. A stale MCP Code
-                # process or another local tool must not block the connection flow.
-                if "is unavailable" not in str(exc):
-                    raise
-                with socket.socket() as fallback:
-                    fallback.bind(("127.0.0.1", 0))
-                    fallback_port = int(fallback.getsockname()[1])
-                mcp_stat = self.start_mcp(fallback_port)
-        endpoint = mcp_stat.get("endpoint") or f"http://127.0.0.1:{self.port or 8765}/mcp"
+        endpoint = self._ensure_zf_local_mcp_endpoint()
 
-        self.zf_disconnect(revoke=False)
+        self.zf_disconnect(revoke=False, clear_persisted=False)
         loop = self._ensure_zf_loop()
         secret_path = Path(self.service.store.path).with_name("zf_secrets.dpapi")
         agent = DesktopRelayAgent(
@@ -504,12 +571,17 @@ class DesktopBridge:
 
         try:
             pairing = asyncio.run_coroutine_threadsafe(_boot(), loop).result(timeout=20.0)
+            sec = self._zf_secret_store()
+            sec.set("zf_auto_reconnect", "1")
+            sec.set("zf_bound_project_id", str(project_id))
+            sec.set("zf_allow_staged_writes", "1" if allow_staged_writes else "0")
             with self._zf_lock:
                 self._zf_agent = agent
                 self._zf_project_id = project_id
                 self._zf_pairing_code = str(pairing["code"])
                 self._zf_pairing_expires_at = time.monotonic() + int(pairing.get("expires_in", 300))
                 self._zf_error = None
+                self._zf_resume_attempted = True
         except Exception as exc:
             try:
                 asyncio.run_coroutine_threadsafe(agent.stop(), loop).result(timeout=5.0)
@@ -537,7 +609,9 @@ class DesktopBridge:
             self._zf_error = None
         return self.zf_status()
 
-    def zf_disconnect(self, revoke: bool = False) -> dict[str, Any]:
+    def zf_disconnect(self, revoke: bool = False, clear_persisted: bool = True) -> dict[str, Any]:
+        if clear_persisted:
+            self._clear_zf_persisted_session()
         with self._zf_lock:
             agent = self._zf_agent
             loop = self._zf_loop
@@ -545,6 +619,8 @@ class DesktopBridge:
             self._zf_pairing_code = None
             self._zf_pairing_expires_at = None
             self._zf_error = None
+            if clear_persisted:
+                self._zf_resume_attempted = True
         if agent is not None and loop is not None and loop.is_running():
             try:
                 coro = agent.disconnect() if revoke else agent.stop()
@@ -554,7 +630,7 @@ class DesktopBridge:
         return self.zf_status()
 
     def close(self) -> None:
-        self.zf_disconnect(revoke=False)
+        self.zf_disconnect(revoke=False, clear_persisted=False)
         with self._zf_lock:
             loop = self._zf_loop
             thread = self._zf_thread

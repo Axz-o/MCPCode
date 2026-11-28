@@ -532,9 +532,19 @@ class DesktopRelayAgent:
                     await asyncio.sleep(min(backoff, self.max_backoff_seconds) * jitter)
                     backoff = min(backoff * 2.0, self.max_backoff_seconds)
 
-    async def start(self) -> None:
+    async def start(self, *, allow_transient_reconnect: bool = False) -> None:
         self._stop_event.clear()
-        await self.connect_once()
+        try:
+            await self.connect_once()
+        except Exception as exc:
+            if "relay_device_revoked" in str(exc) or "device_revoked" in str(exc):
+                self.relay_ticket = None
+                self.secret_store.delete("zf_relay_ticket")
+                self._set_state("disconnected")
+                raise
+            if not allow_transient_reconnect:
+                raise
+            self._set_state("reconnecting")
         self._loop_task = asyncio.create_task(self._run_loop())
 
     async def stop(self) -> None:

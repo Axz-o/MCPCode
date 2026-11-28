@@ -121,3 +121,94 @@ def test_zf_connect_falls_back_when_default_port_is_occupied(monkeypatch, tmp_pa
         assert 1024 <= started_ports[1] <= 65535
     finally:
         bridge.close()
+
+
+def test_zf_auto_resumes_after_restart_and_transient_error_but_never_after_revoke(monkeypatch, tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    service = Service(Store(tmp_path / "state.db"))
+    project_id = int(service.add_project(str(project))["id"])
+
+    from mcp_code.zero_friction.desktop_agent import SecretStore
+
+    class FakeAgent:
+        allow_staged_writes = False
+        revoked_mode = False
+        transient_mode = False
+
+        def __init__(self, **kwargs):
+            self.secret_store = SecretStore(kwargs["secret_store_path"])
+            self.allow_staged_writes = bool(kwargs.get("allow_staged_writes"))
+            self.connection_state = "disconnected"
+
+        async def start(self, *, allow_transient_reconnect: bool = False):
+            if FakeAgent.revoked_mode:
+                self.secret_store.delete("zf_relay_ticket")
+                self.connection_state = "disconnected"
+                raise RuntimeError("relay_device_revoked")
+            if FakeAgent.transient_mode and allow_transient_reconnect:
+                self.connection_state = "reconnecting"
+                return None
+            self.secret_store.set("zf_relay_ticket", "valid-ticket-123")
+            self.connection_state = "connected"
+
+        async def request_pairing_code(self, *, ttl_seconds: int = 300):
+            return {"code": "AAAA-BBBB-CCCC", "expires_in": ttl_seconds}
+
+        async def stop(self):
+            self.connection_state = "disconnected"
+
+        async def disconnect(self):
+            self.secret_store.delete("zf_relay_ticket")
+            self.connection_state = "disconnected"
+
+    monkeypatch.setattr("mcp_code.ui_bridge.DesktopRelayAgent", FakeAgent)
+    monkeypatch.setattr("mcp_code.ui_bridge.DesktopBridge.start_mcp", lambda self, port: {
+        "state": "running", "port": port, "endpoint": f"http://127.0.0.1:{port}/mcp",
+        "client_seen": False, "error": None,
+    })
+
+    # 1. Connect, then simulate app restart via close() -> new DesktopBridge auto-resumes!
+    b1 = DesktopBridge(service)
+    try:
+        connected = b1.zf_connect(project_id, allow_staged_writes=False)
+        assert connected["state"] == "connected"
+    finally:
+        b1.close()
+
+    b2 = DesktopBridge(service)
+    try:
+        resumed = b2.zf_status()
+        assert resumed["state"] == "connected"
+        assert resumed["project_id"] == project_id
+    finally:
+        b2.close()
+
+    # 2. Transient error on restart -> enters 'reconnecting' (not stuck 'disconnected')
+    FakeAgent.transient_mode = True
+    b3 = DesktopBridge(service)
+    try:
+        reconnecting = b3.zf_status()
+        assert reconnecting["state"] == "reconnecting"
+    finally:
+        FakeAgent.transient_mode = False
+        b3.close()
+
+    # 3. Revoked device on Gateway -> clears persisted session and MUST NOT auto-reconnect
+    FakeAgent.revoked_mode = True
+    b4 = DesktopBridge(service)
+    try:
+        revoked = b4.zf_status()
+        assert revoked["state"] in {"disconnected", "error"}
+        sec = SecretStore(tmp_path / "zf_secrets.dpapi")
+        assert sec.get("zf_auto_reconnect") is None
+    finally:
+        FakeAgent.revoked_mode = False
+        b4.close()
+
+    b5 = DesktopBridge(service)
+    try:
+        after_revoke = b5.zf_status()
+        assert after_revoke["state"] == "disconnected"
+    finally:
+        b5.close()

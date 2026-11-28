@@ -413,6 +413,28 @@ export default function AuroraApp() {
     window.addEventListener('contextmenu', suppressContextMenu)
     return () => window.removeEventListener('contextmenu', suppressContextMenu)
   }, [])
+  const zfReconcilePending =
+    chatTransport === 'mcp' ||
+    zeroFriction?.state === 'connecting' ||
+    zeroFriction?.state === 'reconnecting'
+  useEffect(() => {
+    if (!zfReconcilePending) return
+    let active = true
+    const intervalMs =
+      zeroFriction?.state === 'connecting' || zeroFriction?.state === 'reconnecting' ? 1500 : 4000
+    const timer = window.setInterval(() => {
+      void call<ZeroFrictionStatus>('zf_status')
+        .then(next => {
+          if (active && next) setZeroFriction(next)
+        })
+        .catch(() => {})
+    }, intervalMs)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+    }
+  }, [zfReconcilePending, zeroFriction?.state])
+
   const hasActiveBridgeCommand = Boolean(
     projectId !== null &&
       micoBridge?.commands.some(
