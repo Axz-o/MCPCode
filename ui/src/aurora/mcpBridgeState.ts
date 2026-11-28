@@ -51,7 +51,7 @@ export function describeZeroFrictionBridgeBar(
       ready: false,
       modeLabel: null,
       toggleLabel: null,
-      text: `Connected to ChatGPT for ${zeroFriction.project_name ?? 'another project'} · switch in Settings → Connections`,
+      text: `Connected project: ${zeroFriction.project_name ?? String(zeroFriction.project_id ?? '')}; switch back to send`,
       actionLabel: 'Open Connections',
     }
   }

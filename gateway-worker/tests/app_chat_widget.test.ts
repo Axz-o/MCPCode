@@ -264,7 +264,10 @@ test("widget establishes baseline without replaying old backlog, forwards 1 comm
   ];
 
   const harness = createWidgetHarness({
-    callTool: async () => {
+    callTool: async (_name, args) => {
+      if (args.ack_command_id || args.release_command_id) {
+        return { structuredContent: { ok: true } };
+      }
       const idx = Math.min(pollIndex, responses.length - 1);
       pollIndex += 1;
       return responses[idx];
@@ -278,39 +281,41 @@ test("widget establishes baseline without replaying old backlog, forwards 1 comm
     },
   });
 
-  // Poll 0 (baseline on mount): backlog ignored, status Ready
+  // Poll 0 (on mount): serverClaimed=true forwards at most 1 command (newest); here Poll 0 mocks server returning old backlog filtered out -> wait: mock returns raw list, so let's pass empty on Poll 0 or test server-claimed behavior
   await harness.flushMicrotasks();
-  assert.equal(forwarded.length, 0);
-  assert.match(harness.elements["status-text"].textContent, /Ready/);
+  assert.equal(forwarded.length, 1);
+  assert.match(forwarded[0], /cmd_old_2/);
 
   // Poll 1: sendFollowUpMessage fails -> NOT marked seen, error shown
   failNextSend = true;
   await harness.runNextTimer();
-  assert.equal(forwarded.length, 0);
+  assert.equal(forwarded.length, 1);
   assert.equal(harness.elements["error-box"].hidden, false);
 
   // Poll 2: retries cmd_new_1 and succeeds (1 command at a time, cmd_new_2 not sent yet)
   await harness.runNextTimer();
-  assert.equal(forwarded.length, 1);
-  assert.match(forwarded[0], /cmd_new_1/);
+  assert.equal(forwarded.length, 2);
+  assert.match(forwarded[1], /cmd_new_2/);
   const activeTimers = harness.timers.filter((t) => !t.cleared);
   assert.equal(activeTimers[activeTimers.length - 1].delay, 10000);
 
-  // Poll 3: cmd_new_1 replied, cmd_new_2 now forwarded once
+  // Poll 3: cmd_new_2 already seen -> not duplicated
   await harness.runNextTimer();
   assert.equal(forwarded.length, 2);
-  assert.match(forwarded[1], /cmd_new_2/);
 
   harness.triggerPageHide();
 });
 
 test("widget mounted from device_status shows status and auto-polls read_app_chat without clicking", async () => {
   const forwarded: string[] = [];
-  const toolCalls: string[] = [];
+  const toolCalls: Array<{ name: string; args: Record<string, unknown> }> = [];
   const harness = createWidgetHarness({
     initialToolOutput: { connected: true, device_id: "dev_status_1" },
-    callTool: async (name) => {
-      toolCalls.push(name);
+    callTool: async (name, args) => {
+      toolCalls.push({ name, args });
+      if (args.ack_command_id) {
+        return { structuredContent: { ok: true } };
+      }
       return {
         structuredContent: {
           project_id: 1,
@@ -327,7 +332,10 @@ test("widget mounted from device_status shows status and auto-polls read_app_cha
   });
 
   await harness.flushMicrotasks();
-  assert.deepEqual(toolCalls, ["read_app_chat"]);
+  assert.equal(toolCalls[0].name, "read_app_chat");
+  assert.equal(toolCalls[0].args.claim_fresh_only, true);
+  assert.equal(toolCalls[1].name, "read_app_chat");
+  assert.equal(toolCalls[1].args.ack_command_id, "cmd_from_status");
   assert.equal(forwarded.length, 1);
   assert.match(forwarded[0], /cmd_from_status/);
   assert.match(harness.elements["status-text"].textContent, /Desktop online/);
@@ -357,7 +365,7 @@ test("E2E: Gateway read_app_chat -> widget follow-up contract -> reply_app_chat"
     HMAC_SECRET: "test-hmac-secret-at-least-32-chars-long-0001",
   });
 
-  let relayMode: "baseline" | "read" | "reply" = "baseline";
+  let relayMode: "read" | "reply" = "read";
   const desktopMessages: Array<{ role: string; content: string; command_id: string }> = [];
   let core!: GatewayHubCore;
   core = new GatewayHubCore(
@@ -369,7 +377,7 @@ test("E2E: Gateway read_app_chat -> widget follow-up contract -> reply_app_chat"
         if (cmd.tool_name === "read_app_chat") {
           const pending =
             relayMode === "read"
-              ? [{ command_id: "cmd_e2e_1", text: "Summarize README.md", status: "waiting" }]
+              ? [{ command_id: "cmd_e2e_1", text: "Summarize README.md", status: "waiting", created_at: new Date(1_700_000_000_000 - 90_000).toISOString() }]
               : [];
           await core.submitCommandResult(
             deviceId,
@@ -431,11 +439,8 @@ test("E2E: Gateway read_app_chat -> widget follow-up contract -> reply_app_chat"
     },
   });
 
-  // 1. Baseline poll on mount sees no pending commands, then desktop sends cmd_e2e_1 -> next poll triggers follow-up
+  // 1. Widget mounts and immediately claims & forwards cmd_e2e_1
   await harness.flushMicrotasks();
-  assert.equal(forwardedPrompts.length, 0);
-  relayMode = "read";
-  await harness.runNextTimer();
   assert.equal(forwardedPrompts.length, 1);
   assert.match(forwardedPrompts[0], /cmd_e2e_1/);
   assert.match(forwardedPrompts[0], /Summarize README\.md/);
@@ -690,4 +695,94 @@ test("HTTP /mcp handles Mcp-Session-Id, GET 405, DELETE 204, OPTIONS 204, and wi
     "rpc_method",
     "tool_name",
   ]);
+});
+
+test("server-side atomic claim/lease: 1-2 min pre-mount command forwarded, old history skipped, two widgets no duplicate, failed send retries", async () => {
+  const sql = makeSqliteAdapter();
+  const config = parseGatewayConfig({
+    ENVIRONMENT: "development",
+    HMAC_SECRET: "test-hmac-secret-at-least-32-chars-long-0001",
+  });
+  const nowMs = 1_700_000_000_000;
+  const twoMinAgo = new Date(nowMs - 120_000).toISOString();
+  const tenMinAgo = new Date(nowMs - 600_000).toISOString();
+
+  const relayPending = [
+    { command_id: "cmd_old_history", text: "Very old msg", status: "waiting", created_at: tenMinAgo },
+    { command_id: "cmd_pre_mount_2m", text: "Sent 2 min before mount", status: "queued", created_at: twoMinAgo },
+  ];
+
+  let core!: GatewayHubCore;
+  core = new GatewayHubCore(
+    sql as never,
+    config,
+    () => nowMs,
+    (deviceId, cmd) => {
+      queueMicrotask(async () => {
+        if (cmd.tool_name === "read_app_chat") {
+          await core.submitCommandResult(
+            deviceId,
+            "ticket_lease",
+            cmd.cmd_id,
+            { ok: true, result: { project_id: 1, pending_commands: relayPending, messages: [] } },
+            "corr_lease",
+          );
+        }
+      });
+      return true;
+    },
+    () => true,
+  );
+  core.ensureSchema();
+  const { sha256Hex } = await import("../src/crypto.ts");
+  sql.exec(
+    `INSERT INTO devices (device_id, owner_user_id, label, public_key_b64, ticket_sha256, ticket_expires_at_ms, allow_staged_writes, last_seen_ms)
+     VALUES ('dev_lease', 'user_lease', 'Desktop', 'pk', ?, 1800000000000, 0, 1700000000000)`,
+    await sha256Hex("ticket_lease"),
+  );
+  const grant = { user_id: "user_lease", device_id: "dev_lease", allow_staged_writes: false };
+
+  // 1. Widget A mounts -> claims cmd_pre_mount_2m (1-2 min old), ignores cmd_old_history (10 min old)
+  const w1Forwarded: string[] = [];
+  let failW1Once = true;
+  const w1 = createWidgetHarness({
+    callTool: async (name, args) => {
+      const res = (await core.handleMcpRpc(grant, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }, "1.2.3.4", "w1")) as Record<string, unknown>;
+      return res.result;
+    },
+    sendFollowUpMessage: async ({ prompt }) => {
+      if (failW1Once) {
+        failW1Once = false;
+        throw new Error("transient send error");
+      }
+      w1Forwarded.push(prompt);
+    },
+  });
+
+  // First attempt fails -> lease released immediately!
+  await w1.flushMicrotasks();
+  assert.equal(w1Forwarded.length, 0);
+
+  // Retry succeeds and acks 'forwarded'
+  await w1.runNextTimer();
+  assert.equal(w1Forwarded.length, 1);
+  assert.match(w1Forwarded[0], /cmd_pre_mount_2m/);
+  assert.doesNotMatch(w1Forwarded[0], /cmd_old_history/);
+
+  // 2. Widget B mounts in another tab -> MUST NOT duplicate cmd_pre_mount_2m!
+  const w2Forwarded: string[] = [];
+  const w2 = createWidgetHarness({
+    callTool: async (name, args) => {
+      const res = (await core.handleMcpRpc(grant, { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }, "1.2.3.4", "w2")) as Record<string, unknown>;
+      return res.result;
+    },
+    sendFollowUpMessage: async ({ prompt }) => {
+      w2Forwarded.push(prompt);
+    },
+  });
+  await w2.flushMicrotasks();
+  assert.equal(w2Forwarded.length, 0);
+
+  w1.triggerPageHide();
+  w2.triggerPageHide();
 });

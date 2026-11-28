@@ -57,7 +57,10 @@ test('ZF disconnected, connecting, error, or mismatched project disables send wi
 
   const otherProject = { ...disconnected, state: 'connected', project_id: 99, project_name: 'OtherRepo' }
   assert.equal(isZeroFrictionReadyForProject(otherProject, 7), false)
-  assert.match(describeZeroFrictionBridgeBar(otherProject, { id: 7, name: 'DemoRepo' }).text, /Settings → Connections/)
+  assert.equal(
+    describeZeroFrictionBridgeBar(otherProject, { id: 7, name: 'DemoRepo' }).text,
+    'Connected project: OtherRepo; switch back to send',
+  )
 })
 
 test('command with pairing_id null still tracks waiting status and 45s timeout', () => {

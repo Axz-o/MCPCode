@@ -162,6 +162,15 @@ export class GatewayHubCore {
         status TEXT NOT NULL,
         created_at_ms INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS app_chat_dispatch (
+        tenant_key TEXT NOT NULL,
+        command_id TEXT NOT NULL,
+        status TEXT NOT NULL,
+        lease_until_ms INTEGER NOT NULL,
+        forwarded_at_ms INTEGER,
+        updated_at_ms INTEGER NOT NULL,
+        PRIMARY KEY (tenant_key, command_id)
+      );
     `);
     try {
       this.sql.exec(`ALTER TABLE devices ADD COLUMN allow_staged_writes INTEGER NOT NULL DEFAULT 0`);
@@ -1522,7 +1531,59 @@ export class GatewayHubCore {
         return this.mcpToolError(rpcId, `Rejected unsafe path or arguments (${argCheck.reason})`);
       }
 
+      if (toolName === "read_app_chat" && (argCheck.cleanArgs.ack_command_id || argCheck.cleanArgs.release_command_id)) {
+        const tenantKey = `${grant.user_id}:${grant.device_id}`;
+        const now = this.nowMs();
+        if (typeof argCheck.cleanArgs.ack_command_id === "string") {
+          const ackId = argCheck.cleanArgs.ack_command_id;
+          this.sql.exec(
+            `INSERT INTO app_chat_dispatch (tenant_key, command_id, status, lease_until_ms, forwarded_at_ms, updated_at_ms)
+             VALUES (?, ?, 'forwarded', ?, ?, ?)
+             ON CONFLICT(tenant_key, command_id) DO UPDATE SET
+               status = 'forwarded',
+               lease_until_ms = excluded.lease_until_ms,
+               forwarded_at_ms = excluded.forwarded_at_ms,
+               updated_at_ms = excluded.updated_at_ms`,
+            tenantKey,
+            ackId,
+            now + 300_000,
+            now,
+            now,
+          );
+          return {
+            jsonrpc: "2.0",
+            id: rpcId,
+            result: {
+              content: [{ type: "text", text: JSON.stringify({ ok: true, ack_command_id: ackId, status: "forwarded" }) }],
+              structuredContent: { ok: true, ack_command_id: ackId, status: "forwarded" },
+              isError: false,
+            },
+          };
+        }
+        if (typeof argCheck.cleanArgs.release_command_id === "string") {
+          const relId = argCheck.cleanArgs.release_command_id;
+          this.sql.exec(
+            `DELETE FROM app_chat_dispatch WHERE tenant_key = ? AND command_id = ? AND status = 'leased'`,
+            tenantKey,
+            relId,
+          );
+          return {
+            jsonrpc: "2.0",
+            id: rpcId,
+            result: {
+              content: [{ type: "text", text: JSON.stringify({ ok: true, release_command_id: relId, released: true }) }],
+              structuredContent: { ok: true, release_command_id: relId, released: true },
+              isError: false,
+            },
+          };
+        }
+      }
+
       this.assertConcurrencyWithinLimit(grant.user_id, grant.device_id, toolName, correlationId);
+
+      const claimFreshOnly = toolName === "read_app_chat" && argCheck.cleanArgs.claim_fresh_only === true;
+      const relayArgs =
+        toolName === "read_app_chat" ? { limit: argCheck.cleanArgs.limit } : argCheck.cleanArgs;
 
       const cmdId = `cmd_${randomToken(12)}`;
       const now = this.nowMs();
@@ -1533,7 +1594,7 @@ export class GatewayHubCore {
         grant.device_id,
         grant.user_id,
         toolName,
-        JSON.stringify(argCheck.cleanArgs),
+        JSON.stringify(relayArgs),
         now,
       );
 
@@ -1541,7 +1602,7 @@ export class GatewayHubCore {
         const pushed = this.onCommandEnqueued(grant.device_id, {
           cmd_id: cmdId,
           tool_name: toolName,
-          arguments: argCheck.cleanArgs,
+          arguments: relayArgs,
         });
         if (pushed) {
           this.sql.exec(`UPDATE relay_commands SET status = 'dispatched' WHERE cmd_id = ?`, cmdId);
@@ -1576,12 +1637,17 @@ export class GatewayHubCore {
         return this.mcpToolError(rpcId, outcome.error ?? "Device offline");
       }
 
+      let finalResult = outcome.result ?? {};
+      if (claimFreshOnly && finalResult && typeof finalResult === "object") {
+        finalResult = this.claimNewestFreshAppChatCommand(grant.user_id, grant.device_id, finalResult as Record<string, unknown>);
+      }
+
       const reply: Record<string, unknown> = {
         jsonrpc: "2.0",
         id: rpcId,
         result: {
-          content: [{ type: "text", text: JSON.stringify(outcome.result ?? {}) }],
-          structuredContent: outcome.result ?? {},
+          content: [{ type: "text", text: JSON.stringify(finalResult) }],
+          structuredContent: finalResult,
           isError: false,
         },
       };
@@ -1607,6 +1673,86 @@ export class GatewayHubCore {
       id: rpcId,
       error: { code: -32601, message: "Method not found" },
     };
+  }
+
+  private claimNewestFreshAppChatCommand(
+    userId: string,
+    deviceId: string,
+    payload: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const now = this.nowMs();
+    const freshTtlMs = 300_000; // 5 minutes TTL: catches commands queued before mount without replaying old backlog
+    const leaseMs = 20_000;
+    const tenantKey = `${userId}:${deviceId}`;
+    this.sql.exec(`DELETE FROM app_chat_dispatch WHERE updated_at_ms < ?`, now - 86_400_000);
+
+    const messages = Array.isArray(payload.messages) ? payload.messages : [];
+    const repliedIds = new Set<string>();
+    for (const msg of messages) {
+      if (msg && typeof msg === "object") {
+        const rec = msg as Record<string, unknown>;
+        if (rec.role === "assistant" && typeof rec.command_id === "string" && rec.command_id.trim()) {
+          repliedIds.add(rec.command_id.trim());
+        }
+      }
+    }
+
+    const pending = Array.isArray(payload.pending_commands) ? payload.pending_commands : [];
+    let chosen: Record<string, unknown> | null = null;
+    let chosenCreatedMs = -1;
+
+    for (const item of pending) {
+      if (!item || typeof item !== "object") continue;
+      const cmd = item as Record<string, unknown>;
+      const cid = typeof cmd.command_id === "string" ? cmd.command_id.trim() : "";
+      const text = typeof cmd.text === "string" ? cmd.text.trim() : "";
+      const status = typeof cmd.status === "string" ? cmd.status : "waiting";
+      if (!cid || !text) continue;
+      if (status !== "queued" && status !== "waiting" && status !== "dispatched") continue;
+      if (repliedIds.has(cid)) continue;
+
+      const rawTs = typeof cmd.created_at === "string" ? cmd.created_at.trim() : "";
+      if (!rawTs) continue;
+      const iso = !rawTs.includes("T") && rawTs.includes(" ") ? `${rawTs.replace(" ", "T")}Z` : rawTs;
+      const createdMs = Date.parse(iso);
+      if (!Number.isFinite(createdMs) || now - createdMs > freshTtlMs) continue;
+
+      const existing = this.sql
+        .exec(`SELECT status, lease_until_ms FROM app_chat_dispatch WHERE tenant_key = ? AND command_id = ?`, tenantKey, cid)
+        .toArray();
+      if (existing.length > 0) {
+        const st = String(existing[0].status ?? "");
+        const leaseUntil = Number(existing[0].lease_until_ms ?? 0);
+        if (st === "forwarded") continue;
+        if (st === "leased" && leaseUntil > now) continue;
+      }
+
+      if (createdMs >= chosenCreatedMs) {
+        chosen = cmd;
+        chosenCreatedMs = createdMs;
+      }
+    }
+
+    if (!chosen) {
+      return { ...payload, pending_commands: [] };
+    }
+
+    const chosenId = String(chosen.command_id).trim();
+    this.sql.exec(
+      `INSERT INTO app_chat_dispatch (tenant_key, command_id, status, lease_until_ms, forwarded_at_ms, updated_at_ms)
+       VALUES (?, ?, 'leased', ?, NULL, ?)
+       ON CONFLICT(tenant_key, command_id) DO UPDATE SET
+         status = 'leased',
+         lease_until_ms = excluded.lease_until_ms,
+         forwarded_at_ms = NULL,
+         updated_at_ms = excluded.updated_at_ms`,
+      tenantKey,
+      chosenId,
+      now + leaseMs,
+      now,
+    );
+
+    return { ...payload, pending_commands: [chosen], claimed_command_id: chosenId };
   }
 
   private mcpToolError(rpcId: unknown, message: string): Record<string, unknown> {

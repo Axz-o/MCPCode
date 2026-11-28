@@ -138,10 +138,9 @@ export function renderAppChatBridgeWidgetHtml(): string {
       var POLL_INTERVAL_MS = 4500;
       var AWAIT_REPLY_INTERVAL_MS = 10000;
       var BACKOFF_INTERVAL_MS = 15000;
-      var FRESH_MOUNT_WINDOW_MS = 30000;
+      var FRESH_TTL_MS = 300000;
       var STORAGE_KEY = "mcp_code_bridge_seen_v1";
       var seenIds = new Set();
-      var baselineEstablished = false;
       var inFlight = false;
       var consecutiveErrors = 0;
       var forwardedCount = 0;
@@ -232,10 +231,10 @@ export function renderAppChatBridgeWidgetHtml(): string {
         var iso = raw.indexOf("T") === -1 && raw.indexOf(" ") !== -1 ? raw.replace(" ", "T") + "Z" : raw;
         var ts = Date.parse(iso);
         if (!isFinite(ts)) return false;
-        return Date.now() - ts <= FRESH_MOUNT_WINDOW_MS;
+        return Date.now() - ts <= FRESH_TTL_MS;
       }
 
-      async function processPayload(raw) {
+      async function processPayload(raw, serverClaimed) {
         var data = extractPayload(raw);
         if (!data) {
           var statusObj = raw && typeof raw === "object"
@@ -274,35 +273,9 @@ export function renderAppChatBridgeWidgetHtml(): string {
           }
         }
 
-        if (!baselineEstablished) {
-          var newestFreshId = "";
-          for (var b = 0; b < pending.length; b++) {
-            var bCmd = pending[b];
-            if (!bCmd || typeof bCmd !== "object") continue;
-            var bCid = typeof bCmd.command_id === "string" ? bCmd.command_id.trim() : "";
-            var bText = typeof bCmd.text === "string" ? bCmd.text.trim() : "";
-            var bSt = typeof bCmd.status === "string" ? bCmd.status : "waiting";
-            if (!bCid) continue;
-            if (!seenIds.has(bCid) && bText && (bSt === "queued" || bSt === "waiting" || bSt === "dispatched") && isFreshCommand(bCmd)) {
-              if (newestFreshId) seenIds.add(newestFreshId);
-              newestFreshId = bCid;
-            } else {
-              seenIds.add(bCid);
-            }
-          }
-          baselineEstablished = true;
-          persistSeen();
-          if (!newestFreshId) {
-            setUi(
-              "active",
-              deviceStatusLabel ? "MCP Code chat bridge Ready (" + deviceStatusLabel + ")" : "MCP Code chat bridge Ready",
-              "Ready — listening for new desktop messages while this widget stays open.",
-              ""
-            );
-            return true;
-          }
-        }
-
+        // Pick at most ONE newest fresh command (serverClaimed already filtered by 5-min TTL + atomic lease).
+        var targetCmd = null;
+        var targetTs = -1;
         for (var i = 0; i < pending.length; i++) {
           var cmd = pending[i];
           if (!cmd || typeof cmd !== "object") continue;
@@ -312,26 +285,51 @@ export function renderAppChatBridgeWidgetHtml(): string {
           if (!cid || !text) continue;
           if (st !== "queued" && st !== "waiting" && st !== "dispatched") continue;
           if (seenIds.has(cid)) continue;
+          if (!serverClaimed && !isFreshCommand(cmd)) {
+            seenIds.add(cid);
+            continue;
+          }
+          var rawTs = typeof cmd.created_at === "string" ? cmd.created_at.trim() : "";
+          var isoTs = rawTs && rawTs.indexOf("T") === -1 && rawTs.indexOf(" ") !== -1 ? rawTs.replace(" ", "T") + "Z" : rawTs;
+          var parsedTs = isoTs ? Date.parse(isoTs) : Date.now();
+          if (!isFinite(parsedTs)) parsedTs = Date.now();
+          if (parsedTs >= targetTs) {
+            targetCmd = cmd;
+            targetTs = parsedTs;
+          }
+        }
 
+        if (targetCmd) {
+          var targetCid = String(targetCmd.command_id).trim();
+          var targetText = String(targetCmd.text).trim();
           var oa = window.openai;
           if (!oa || typeof oa.sendFollowUpMessage !== "function") {
-            setUi("error", "ChatGPT bridge unavailable", "window.openai.sendFollowUpMessage is not available in this host.", "Cannot forward message " + cid + ".");
+            setUi("error", "ChatGPT bridge unavailable", "window.openai.sendFollowUpMessage is not available in this host.", "Cannot forward message " + targetCid + ".");
             return true;
           }
-          await oa.sendFollowUpMessage({ prompt: buildPrompt({ command_id: cid, text: text }) });
-          seenIds.add(cid);
+          try {
+            await oa.sendFollowUpMessage({ prompt: buildPrompt({ command_id: targetCid, text: targetText }) });
+          } catch (sendErr) {
+            if (typeof oa.callTool === "function") {
+              try { await oa.callTool("read_app_chat", { limit: 1, release_command_id: targetCid }); } catch (_) {}
+            }
+            throw sendErr;
+          }
+          seenIds.add(targetCid);
           persistSeen();
-          awaitingReplyId = cid;
+          if (typeof oa.callTool === "function") {
+            try { await oa.callTool("read_app_chat", { limit: 1, ack_command_id: targetCid }); } catch (_) {}
+          }
+          awaitingReplyId = targetCid;
           awaitingUntilMs = Date.now() + AWAIT_REPLY_INTERVAL_MS;
           forwardedCount += 1;
-          lastCommandId = cid;
+          lastCommandId = targetCid;
           setUi(
             "active",
             deviceStatusLabel ? "MCP Code chat bridge (" + deviceStatusLabel + ")" : "MCP Code chat bridge active",
             "Forwarded " + forwardedCount + " message" + (forwardedCount === 1 ? "" : "s") + " (last: " + lastCommandId + "). Active only while this widget stays open.",
             ""
           );
-          break;
         }
         return true;
       }
@@ -340,32 +338,36 @@ export function renderAppChatBridgeWidgetHtml(): string {
         if (stopped) return;
         if (pollTimer) clearTimeout(pollTimer);
         pollTimer = setTimeout(function () {
-          void pollOnce();
+          void pollOnce(false);
         }, delayMs);
       }
 
-      async function pollOnce() {
+      async function pollOnce(forceCheck) {
         if (stopped || inFlight) return;
-        if (document.visibilityState === "hidden") {
+        if (forceCheck) {
+          awaitingReplyId = "";
+          awaitingUntilMs = 0;
+        }
+        if (document.visibilityState === "hidden" && !forceCheck) {
           setUi("paused", "Bridge paused (tab hidden)", "Polling resumes automatically when this ChatGPT tab is visible.", "");
-          var nextNormalDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
-          scheduleNext(nextNormalDelay);
+          var hiddenDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
+          scheduleNext(hiddenDelay);
           return;
         }
         var oa = window.openai;
         if (!oa || typeof oa.callTool !== "function") {
           setUi("error", "Waiting for ChatGPT bridge", "window.openai.callTool is not available yet.", "");
-          var nextNormalDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
-          scheduleNext(nextNormalDelay);
+          var noOaDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
+          scheduleNext(noOaDelay);
           return;
         }
         inFlight = true;
         var btn = document.getElementById("check-btn");
         if (btn) btn.disabled = true;
         try {
-          var res = await oa.callTool("read_app_chat", { limit: 20 });
+          var res = await oa.callTool("read_app_chat", { limit: 20, claim_fresh_only: true });
           consecutiveErrors = 0;
-          await processPayload(res);
+          await processPayload(res, true);
           if (!lastCommandId) {
             setUi(
               "active",
@@ -396,7 +398,7 @@ export function renderAppChatBridgeWidgetHtml(): string {
       var checkBtn = document.getElementById("check-btn");
       if (checkBtn) {
         checkBtn.addEventListener("click", function () {
-          void pollOnce();
+          void pollOnce(true);
         });
       }
 
@@ -404,13 +406,13 @@ export function renderAppChatBridgeWidgetHtml(): string {
         var detail = ev && ev.detail ? ev.detail : null;
         var globals = detail && detail.globals ? detail.globals : window.openai;
         if (globals && globals.toolOutput) {
-          void processPayload(globals.toolOutput);
+          void processPayload(globals.toolOutput, false);
         }
       });
 
       document.addEventListener("visibilitychange", function () {
         if (document.visibilityState !== "hidden" && !stopped) {
-          void pollOnce();
+          void pollOnce(false);
         }
       });
 
@@ -420,16 +422,16 @@ export function renderAppChatBridgeWidgetHtml(): string {
       });
 
       if (window.openai && window.openai.toolOutput) {
-        void processPayload(window.openai.toolOutput).then(function (hadChatPayload) {
+        void processPayload(window.openai.toolOutput, false).then(function (hadChatPayload) {
           if (!hadChatPayload) {
-            void pollOnce();
+            void pollOnce(false);
           } else {
-            var nextNormalDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
-          scheduleNext(nextNormalDelay);
+            var initDelay = awaitingReplyId && Date.now() < awaitingUntilMs ? AWAIT_REPLY_INTERVAL_MS : POLL_INTERVAL_MS;
+            scheduleNext(initDelay);
           }
         });
       } else {
-        void pollOnce();
+        void pollOnce(false);
       }
     })();
   </script>

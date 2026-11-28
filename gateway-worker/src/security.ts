@@ -134,12 +134,28 @@ export function sanitizeToolArguments(
   }
 
   if (toolName === "read_app_chat") {
-    const allowed = new Set(["limit"]);
+    const allowed = new Set(["limit", "claim_fresh_only", "ack_command_id", "release_command_id"]);
     if (keys.some((k) => !allowed.has(k))) {
       return { ok: false, reason: "unexpected_tool_arguments" };
     }
     const limit = Number.isInteger(args.limit) ? Math.min(50, Math.max(1, Number(args.limit))) : 20;
-    return { ok: true, cleanArgs: { limit } };
+    const cleanArgs: Record<string, unknown> = { limit };
+    if (args.claim_fresh_only !== undefined) {
+      if (typeof args.claim_fresh_only !== "boolean") {
+        return { ok: false, reason: "invalid_claim_fresh_only" };
+      }
+      cleanArgs.claim_fresh_only = args.claim_fresh_only;
+    }
+    for (const idKey of ["ack_command_id", "release_command_id"] as const) {
+      if (args[idKey] !== undefined) {
+        const cid = typeof args[idKey] === "string" ? args[idKey].trim() : "";
+        if (!cid || cid.length > 64 || !/^[a-zA-Z0-9_-]+$/.test(cid)) {
+          return { ok: false, reason: "invalid_command_id" };
+        }
+        cleanArgs[idKey] = cid;
+      }
+    }
+    return { ok: true, cleanArgs };
   }
 
   if (toolName === "reply_app_chat") {
