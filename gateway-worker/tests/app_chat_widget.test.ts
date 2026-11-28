@@ -164,6 +164,12 @@ test("MCP server exposes widget resource and read_app_chat OpenAI Apps metadata"
 
   const toolsList = (await core.handleMcpRpc(grant, { jsonrpc: "2.0", id: 2, method: "tools/list" }, "1.2.3.4", "c2")) as Record<string, unknown>;
   const tools = ((toolsList.result as Record<string, unknown>).tools as Array<Record<string, unknown>>);
+  const deviceStatusTool = tools.find((t) => t.name === "device_status");
+  assert.ok(deviceStatusTool);
+  const deviceMeta = deviceStatusTool._meta as Record<string, unknown>;
+  assert.equal(deviceMeta["openai/outputTemplate"], APP_CHAT_WIDGET_URI);
+  assert.equal(deviceMeta["openai/widgetAccessible"], true);
+
   const readChatTool = tools.find((t) => t.name === "read_app_chat");
   assert.ok(readChatTool);
   const meta = readChatTool._meta as Record<string, unknown>;
@@ -275,6 +281,34 @@ test("widget polls read_app_chat, deduplicates by command_id, and builds follow-
   harness.triggerPageHide();
 });
 
+test("widget mounted from device_status shows status and auto-polls read_app_chat without clicking", async () => {
+  const forwarded: string[] = [];
+  const toolCalls: string[] = [];
+  const harness = createWidgetHarness({
+    initialToolOutput: { connected: true, device_id: "dev_status_1" },
+    callTool: async (name) => {
+      toolCalls.push(name);
+      return {
+        structuredContent: {
+          project_id: 1,
+          pending_commands: [{ command_id: "cmd_from_status", text: "Hello from app", status: "queued" }],
+          messages: [],
+        },
+      };
+    },
+    sendFollowUpMessage: async ({ prompt }) => {
+      forwarded.push(prompt);
+    },
+  });
+
+  await harness.flushMicrotasks();
+  assert.deepEqual(toolCalls, ["read_app_chat"]);
+  assert.equal(forwarded.length, 1);
+  assert.match(forwarded[0], /cmd_from_status/);
+  assert.match(harness.elements["status-text"].textContent, /Desktop online/);
+  harness.triggerPageHide();
+});
+
 test("widget backs off cleanly and displays error when read_app_chat fails", async () => {
   const harness = createWidgetHarness({
     callTool: async () => {
@@ -283,7 +317,7 @@ test("widget backs off cleanly and displays error when read_app_chat fails", asy
     sendFollowUpMessage: async () => {},
   });
 
-  await harness.runNextTimer();
+  await harness.flushMicrotasks();
   assert.equal(harness.elements["error-box"].hidden, false);
   assert.match(harness.elements["error-box"].textContent, /429 rate_limit_exceeded/);
   const activeTimers = harness.timers.filter((t) => !t.cleared);
@@ -372,8 +406,8 @@ test("E2E: Gateway read_app_chat -> widget follow-up contract -> reply_app_chat"
     },
   });
 
-  // 1. Widget polls read_app_chat via Gateway and triggers follow-up
-  await harness.runNextTimer();
+  // 1. Widget polls read_app_chat immediately on mount via Gateway and triggers follow-up
+  await harness.flushMicrotasks();
   assert.equal(forwardedPrompts.length, 1);
   assert.match(forwardedPrompts[0], /cmd_e2e_1/);
   assert.match(forwardedPrompts[0], /Summarize README\.md/);

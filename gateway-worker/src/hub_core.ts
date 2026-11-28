@@ -1311,6 +1311,12 @@ export class GatewayHubCore {
               description: "Check whether the bound local desktop device is online.",
               inputSchema: { type: "object", properties: {}, additionalProperties: false },
               annotations: readAnnotations,
+              _meta: {
+                "openai/outputTemplate": APP_CHAT_WIDGET_URI,
+                "openai/widgetAccessible": true,
+                "openai/toolInvocation/invoking": "Checking MCP Code Desktop status…",
+                "openai/toolInvocation/invoked": "MCP Code Desktop bridge active",
+              },
             },
             {
               name: "list_files",

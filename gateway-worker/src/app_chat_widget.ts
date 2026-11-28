@@ -143,6 +143,7 @@ export function renderAppChatBridgeWidgetHtml(): string {
       var consecutiveErrors = 0;
       var forwardedCount = 0;
       var lastCommandId = "";
+      var deviceStatusLabel = "";
       var pollTimer = null;
       var stopped = false;
 
@@ -222,7 +223,21 @@ export function renderAppChatBridgeWidgetHtml(): string {
 
       async function processPayload(raw) {
         var data = extractPayload(raw);
-        if (!data) return;
+        if (!data) {
+          var statusObj = raw && typeof raw === "object"
+            ? (raw.structuredContent && typeof raw.structuredContent === "object" ? raw.structuredContent : raw)
+            : null;
+          if (statusObj && typeof statusObj.connected === "boolean") {
+            deviceStatusLabel = statusObj.connected ? "Desktop online" : "Desktop offline";
+            setUi(
+              statusObj.connected ? "active" : "paused",
+              "MCP Code chat bridge (" + deviceStatusLabel + ")",
+              "Listening for desktop messages every " + (POLL_INTERVAL_MS / 1000).toFixed(1) + "s while this widget stays open.",
+              ""
+            );
+          }
+          return false;
+        }
         var messages = Array.isArray(data.messages) ? data.messages : [];
         for (var m = 0; m < messages.length; m++) {
           var msg = messages[m];
@@ -254,11 +269,12 @@ export function renderAppChatBridgeWidgetHtml(): string {
           lastCommandId = cid;
           setUi(
             "active",
-            "MCP Code chat bridge active",
+            deviceStatusLabel ? "MCP Code chat bridge (" + deviceStatusLabel + ")" : "MCP Code chat bridge active",
             "Forwarded " + forwardedCount + " message" + (forwardedCount === 1 ? "" : "s") + " (last: " + lastCommandId + "). Active only while this widget stays open.",
             ""
           );
         }
+        return true;
       }
 
       function scheduleNext(delayMs) {
@@ -292,7 +308,7 @@ export function renderAppChatBridgeWidgetHtml(): string {
           if (!lastCommandId) {
             setUi(
               "active",
-              "MCP Code chat bridge active",
+              deviceStatusLabel ? "MCP Code chat bridge (" + deviceStatusLabel + ")" : "MCP Code chat bridge active",
               "Listening for desktop messages every " + (POLL_INTERVAL_MS / 1000).toFixed(1) + "s while this widget stays open.",
               ""
             );
@@ -342,11 +358,15 @@ export function renderAppChatBridgeWidgetHtml(): string {
       });
 
       if (window.openai && window.openai.toolOutput) {
-        void processPayload(window.openai.toolOutput).finally(function () {
-          scheduleNext(POLL_INTERVAL_MS);
+        void processPayload(window.openai.toolOutput).then(function (hadChatPayload) {
+          if (!hadChatPayload) {
+            void pollOnce();
+          } else {
+            scheduleNext(POLL_INTERVAL_MS);
+          }
         });
       } else {
-        scheduleNext(POLL_INTERVAL_MS);
+        void pollOnce();
       }
     })();
   </script>
