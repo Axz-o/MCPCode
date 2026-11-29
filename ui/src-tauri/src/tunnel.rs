@@ -14,11 +14,26 @@ use zip::ZipArchive;
 // "latest" download. Updating it requires a code review that changes all
 // hashes and the release version.
 const OFFICIAL_TUNNEL_VERSION: &str = "0.0.21";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const OFFICIAL_TUNNEL_ARCHIVE_URL: &str = "https://github.com/openai/tunnel-client/releases/download/v0.0.21/tunnel-client-v0.0.21-linux-amd64.zip";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const OFFICIAL_TUNNEL_ARCHIVE_SHA256: &str =
+    "9e91a539e3ae1c436d499f216a1d7514b3c86cc7779032f41b2a05821d74b03a";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const OFFICIAL_TUNNEL_BINARY_SHA256: &str =
+    "4919b37dc9da3dc6e39a78e271a6b6984c11b6f16b481d603b976f538a9ed87d";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const OFFICIAL_CLOUDFLARED_BINARY_SHA256: &str =
+    "4e8de1587bc3b1b605873e8a0682d84a339285f04bd7072258169ccbaf530a66";
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 const OFFICIAL_TUNNEL_ARCHIVE_URL: &str = "https://github.com/openai/tunnel-client/releases/download/v0.0.21/tunnel-client-v0.0.21-windows-amd64.zip";
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 const OFFICIAL_TUNNEL_ARCHIVE_SHA256: &str =
     "2faf80ae62b58485fcef534cd3f78cd8b82e71cb04d14c2a5c73dbb4eb6c575a";
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 const OFFICIAL_TUNNEL_BINARY_SHA256: &str =
     "e0b2f25d08f24a4ddb7a04f3d43b62f88d4b18a5b20f2e478295cd8f353f21e5";
+#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 const OFFICIAL_CLOUDFLARED_BINARY_SHA256: &str =
     "48932dd962764eab414dd38b8975ae5c04a214aec27312bc6837ea130fc8d9d3";
 const OFFICIAL_CLOUDFLARED_MANIFEST_SHA256: &str =
@@ -256,6 +271,14 @@ fn exe_name() -> &'static str {
     }
 }
 
+fn cloudflared_name() -> &'static str {
+    if cfg!(windows) {
+        "cloudflared.exe"
+    } else {
+        "cloudflared"
+    }
+}
+
 fn discover_executable_with_managed(managed_dir: Option<&Path>) -> Option<PathBuf> {
     let target = exe_name();
     if let Some(dir) = managed_dir {
@@ -356,7 +379,7 @@ fn verified_official_bundle_with_hashes(
     manifest_sha: &str,
 ) -> bool {
     let tunnel = dir.join(exe_name());
-    let cloudflared = dir.join("cloudflared.exe");
+    let cloudflared = dir.join(cloudflared_name());
     let manifest = dir.join("cloudflared-manifest.json");
     tunnel.is_file()
         && cloudflared.is_file()
@@ -382,10 +405,13 @@ fn verified_official_tunnel(executable: &Path) -> bool {
 }
 
 fn ensure_supported_platform() -> Result<(), String> {
-    if cfg!(all(target_os = "windows", target_arch = "x86_64")) {
+    if cfg!(any(
+        all(target_os = "windows", target_arch = "x86_64"),
+        all(target_os = "linux", target_arch = "x86_64")
+    )) {
         Ok(())
     } else {
-        Err("Official automatic tunnel client download is supported only on Windows x64. Select a local tunnel-client binary manually.".into())
+        Err("Official automatic tunnel client download is supported only on Windows x64 and Linux x64. Select a local tunnel-client binary manually.".into())
     }
 }
 
@@ -567,12 +593,16 @@ fn download_official_archive(
 
 const OFFICIAL_ALLOWED_BUNDLE_FILES: &[&str] = &[
     "tunnel-client.exe",
+    "tunnel-client",
     "cloudflared.exe",
+    "cloudflared",
     "cloudflared-manifest.json",
     "license",
     "notice",
     "tunnel-client-v0.0.21-windows-amd64-licenses.txt",
     "tunnel-client-v0.0.21-windows-amd64.spdx.json",
+    "tunnel-client-v0.0.21-linux-amd64-licenses.txt",
+    "tunnel-client-v0.0.21-linux-amd64.spdx.json",
 ];
 
 fn is_allowed_bundle_filename(lower: &str) -> bool {
@@ -651,16 +681,26 @@ fn extract_official_tunnel(archive_bytes: &[u8], destination: &Path) -> Result<P
         }
         file.flush()
             .map_err(|e| format!("Could not finalize extracted tunnel file: {e}"))?;
+        #[cfg(unix)]
+        if lower == "tunnel-client" || lower == "cloudflared" {
+            use std::os::unix::fs::PermissionsExt;
+            let mut perms = fs::metadata(&output)
+                .map_err(|e| format!("Could not read extracted tunnel file permissions: {e}"))?
+                .permissions();
+            perms.set_mode(0o755);
+            fs::set_permissions(&output, perms)
+                .map_err(|e| format!("Could not mark extracted tunnel binary executable: {e}"))?;
+        }
     }
 
     let tunnel_exe = destination.join(exe_name());
-    let cloudflared_exe = destination.join("cloudflared.exe");
+    let cloudflared_exe = destination.join(cloudflared_name());
     let manifest_json = destination.join("cloudflared-manifest.json");
     if !seen_names.contains(&exe_name().to_ascii_lowercase()) || !tunnel_exe.is_file() {
-        return Err("Official tunnel archive does not contain tunnel-client.exe".into());
+        return Err(format!("Official tunnel archive does not contain {}", exe_name()));
     }
-    if !seen_names.contains("cloudflared.exe") || !cloudflared_exe.is_file() {
-        return Err("Official tunnel archive does not contain cloudflared.exe".into());
+    if !seen_names.contains(&cloudflared_name().to_ascii_lowercase()) || !cloudflared_exe.is_file() {
+        return Err(format!("Official tunnel archive does not contain {}", cloudflared_name()));
     }
     if !seen_names.contains("cloudflared-manifest.json") || !manifest_json.is_file() {
         return Err("Official tunnel archive does not contain cloudflared-manifest.json".into());
@@ -2078,7 +2118,7 @@ mcp:
         let dest = temp_test_dir("extract-ok");
         let valid_zip = build_zip_bytes(&[
             (exe_name(), b"dummy-tunnel-exe"),
-            ("cloudflared.exe", b"dummy-cloudflared-exe"),
+            (cloudflared_name(), b"dummy-cloudflared-exe"),
             ("cloudflared-manifest.json", b"{\"version\":\"2026.10.2\"}"),
             ("LICENSE", b"Apache-2.0"),
             ("NOTICE", b"Copyright OpenAI"),
@@ -2096,7 +2136,7 @@ mcp:
             b"dummy-tunnel-exe"
         );
         assert_eq!(
-            fs::read(dest.join("cloudflared.exe")).expect("read cloudflared"),
+            fs::read(dest.join(cloudflared_name())).expect("read cloudflared"),
             b"dummy-cloudflared-exe"
         );
         assert!(dest.join("cloudflared-manifest.json").is_file());
@@ -2114,19 +2154,19 @@ mcp:
 
         let unknown_txt = build_zip_bytes(&[
             (exe_name(), b"tc"),
-            ("cloudflared.exe", b"cf"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
             ("extra.txt", b"nope"),
         ]);
         let unknown_json = build_zip_bytes(&[
             (exe_name(), b"tc"),
-            ("cloudflared.exe", b"cf"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
             ("extra.json", b"{}"),
         ]);
         let ads_entry = build_zip_bytes(&[
             (exe_name(), b"tc"),
-            ("cloudflared.exe", b"cf"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
             ("tunnel-client.exe:evil", b"ads"),
         ]);
@@ -2136,7 +2176,7 @@ mcp:
             let regular = zip::write::SimpleFileOptions::default();
             writer.start_file(exe_name(), regular).unwrap();
             writer.write_all(b"tc").unwrap();
-            writer.start_file("cloudflared.exe", regular).unwrap();
+            writer.start_file(cloudflared_name(), regular).unwrap();
             writer.write_all(b"cf").unwrap();
             writer
                 .start_file("cloudflared-manifest.json", regular)
@@ -2156,7 +2196,7 @@ mcp:
             writer.add_directory("subdir/", regular).unwrap();
             writer.start_file(exe_name(), regular).unwrap();
             writer.write_all(b"tc").unwrap();
-            writer.start_file("cloudflared.exe", regular).unwrap();
+            writer.start_file(cloudflared_name(), regular).unwrap();
             writer.write_all(b"cf").unwrap();
             writer
                 .start_file("cloudflared-manifest.json", regular)
@@ -2167,32 +2207,32 @@ mcp:
         let dir_zip = dir_buf.into_inner();
 
         let missing_tunnel = build_zip_bytes(&[
-            ("cloudflared.exe", b"cf"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
         ]);
         let missing_cloudflared =
             build_zip_bytes(&[(exe_name(), b"tc"), ("cloudflared-manifest.json", b"{}")]);
-        let missing_manifest = build_zip_bytes(&[(exe_name(), b"tc"), ("cloudflared.exe", b"cf")]);
+        let missing_manifest = build_zip_bytes(&[(exe_name(), b"tc"), (cloudflared_name(), b"cf")]);
         let unexpected_exe = build_zip_bytes(&[
             (exe_name(), b"tc"),
-            ("cloudflared.exe", b"cf"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
             ("evil.exe", b"bad"),
         ]);
         let nested_entry = build_zip_bytes(&[
             (&format!("sub/{}", exe_name()), b"tc"),
-            ("cloudflared.exe", b"cf"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
         ]);
         let traversal_entry = build_zip_bytes(&[
             ("../tunnel-client.exe", b"tc"),
-            ("cloudflared.exe", b"cf"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
         ]);
         let duplicate_entry = build_zip_bytes(&[
             (exe_name(), b"one"),
-            ("TUNNEL-CLIENT.EXE", b"two"),
-            ("cloudflared.exe", b"cf"),
+            (&exe_name().to_ascii_uppercase(), b"two"),
+            (cloudflared_name(), b"cf"),
             ("cloudflared-manifest.json", b"{}"),
         ]);
 
@@ -2224,7 +2264,7 @@ mcp:
     fn verified_official_tunnel_rejects_tampered_binary() {
         let dir = temp_test_dir("verify");
         let exe_path = dir.join(exe_name());
-        let cf_path = dir.join("cloudflared.exe");
+        let cf_path = dir.join(cloudflared_name());
         let manifest_path = dir.join("cloudflared-manifest.json");
         fs::write(&exe_path, b"tunnel-v1").expect("write tunnel");
         fs::write(&cf_path, b"cloudflared-v1").expect("write cloudflared");
@@ -2261,7 +2301,10 @@ mcp:
     fn supported_platform_and_non_official_url_are_enforced() {
         assert_eq!(
             ensure_supported_platform().is_ok(),
-            cfg!(all(target_os = "windows", target_arch = "x86_64"))
+            cfg!(any(
+                all(target_os = "windows", target_arch = "x86_64"),
+                all(target_os = "linux", target_arch = "x86_64")
+            ))
         );
         let err = download_official_archive("https://example.com/tunnel-client.zip", None)
             .expect_err("non-official URL must be rejected");
@@ -2371,7 +2414,7 @@ mcp:
             .join(format!("v{OFFICIAL_TUNNEL_VERSION}"));
         fs::create_dir_all(&install_dir).expect("create install dir");
         let exe_path = install_dir.join(exe_name());
-        let cf_path = install_dir.join("cloudflared.exe");
+        let cf_path = install_dir.join(cloudflared_name());
         let mf_path = install_dir.join("cloudflared-manifest.json");
         fs::write(&exe_path, b"tc").expect("write tc");
         fs::write(&cf_path, b"cf").expect("write cf");
