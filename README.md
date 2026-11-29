@@ -47,7 +47,7 @@ MCP Code pairs a native **Tauri v2** desktop shell (**Aurora UI**) for **Windows
 
 ### Chromebook / Linux beta
 
-The public Chromebook beta requires an Intel/AMD `x86_64` Chromebook and a **Debian 12 or newer** Linux environment. See the [Chromebook installation guide](docs/CHROMEBOOK.md) for copyable compatibility checks, dependencies, installation commands, and the `libwebkit2gtk-4.1-0` troubleshooting path.
+The public Chromebook beta supports Intel/AMD `x86_64` Chromebooks with either **Debian 12+** (native Tauri edition) or **Debian 11 Bullseye** (legacy Web UI edition). See the [Chromebook installation guide](docs/CHROMEBOOK.md) for the matching download and copyable installation commands.
 
 ### Run from Source
 

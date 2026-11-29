@@ -1,29 +1,29 @@
 ---
 title: "Install MCP Code on a Chromebook"
-description: "Install the public MCP Code beta through ChromeOS Linux using the recommended Debian package."
+description: "Choose the matching MCP Code beta for Debian 11 or Debian 12 in the ChromeOS Linux environment."
 order: 2
 updatedAt: "2026-11-29"
-readingTime: "4 min"
+readingTime: "5 min"
 badge: "ChromeOS Beta"
 ---
 
-MCP Code has a **public beta for Intel and AMD Chromebooks**. It runs inside the Linux development environment built into ChromeOS, so it can work with project folders available to Linux and keep proposed file edits behind the same local approval flow.
+MCP Code has public beta editions for **Intel and AMD 64-bit Chromebooks**. Both run inside the ChromeOS Linux environment and keep proposed file edits behind the local approval flow.
 
-> This is a prerelease build. The stable Windows release remains the recommended production version, and the Chromebook beta still needs testing on real ChromeOS hardware.
+> Choose the package that matches the Debian version shown by the compatibility check. Do not mix Debian 11 and Debian 12 repositories.
 
 ## Before you start
 
 You need:
 
-- a Chromebook with an **Intel or AMD 64-bit processor**;
-- the **Linux development environment** option in ChromeOS settings;
-- **Debian 12 (Bookworm) or newer** inside the Linux environment;
+- an Intel or AMD 64-bit Chromebook;
+- the ChromeOS **Linux development environment**;
+- Debian 11 or Debian 12 inside that environment;
 - enough free storage for Linux and MCP Code;
 - a project folder shared with Linux.
 
-ARM Chromebooks are not supported by this beta.
+ARM Chromebooks are not supported yet.
 
-## Check compatibility first
+## Check compatibility
 
 Open the ChromeOS **Terminal** and copy:
 
@@ -32,31 +32,31 @@ cat /etc/os-release | grep -E "PRETTY_NAME|VERSION_ID"
 dpkg --print-architecture
 ```
 
-The supported combination is Debian `12` or newer with architecture `amd64`. Debian 11 does not provide the `libwebkit2gtk-4.1-0` package required by Tauri 2.
+The architecture must be `amd64`. Use the Debian 11 edition for `VERSION_ID="11"`, or the Debian 12+ edition for `VERSION_ID="12"` or newer.
 
-## 1. Turn on Linux
+## Debian 11 Bullseye: Web UI edition
 
-1. Open **ChromeOS Settings**.
-2. Search for **Linux development environment**.
-3. Choose **Set up** and finish the ChromeOS installer.
-4. Wait until the Linux terminal opens successfully.
+This edition does not depend on WebKitGTK 4.1. MCP Code runs locally and opens its secured interface in the system Chrome browser.
 
-If this option is missing, the Chromebook model or a managed school/work policy may not allow Linux applications.
+1. [Download the Debian 11 `.deb` package](https://github.com/Axz-o/MCPCode/releases/download/v0.3.0-chromeos-bullseye.1/mcp-code_0.3.0-chromeos-bullseye.1_amd64.deb).
+2. Keep the file in **Downloads**.
+3. Copy:
 
-## 2. Download the beta
+```bash
+cd /mnt/chromeos/MyFiles/Downloads
+sudo apt update
+sudo apt install -y ./mcp-code_0.3.0-chromeos-bullseye.1_amd64.deb
+```
 
-Download the recommended Debian package:
+Open **MCP Code** from **Linux apps**, or run `mcp-code`. Updates for this edition are installed through newer `.deb` packages.
 
-- [MCP Code ChromeOS/Linux beta (.deb)](https://github.com/Axz-o/MCPCode/releases/download/v0.3.0-chromeos-beta.1/MCP.Code_0.3.0_amd64.deb)
-- [Release notes and SHA256 checksums](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0-chromeos-beta.1)
+[Debian 11 release notes and SHA-256 checksum](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0-chromeos-bullseye.1)
 
-The release also includes an AppImage, but the `.deb` package is the simpler option for ChromeOS.
+## Debian 12 Bookworm or newer: native edition
 
-## 3. Install MCP Code
-
-1. Open the ChromeOS **Files** app.
-2. Find `MCP.Code_0.3.0_amd64.deb` in **Downloads**.
-3. Open the ChromeOS **Terminal** and copy:
+1. [Download the Debian 12+ `.deb` package](https://github.com/Axz-o/MCPCode/releases/download/v0.3.0-chromeos-beta.1/MCP.Code_0.3.0_amd64.deb).
+2. Keep the file in **Downloads**.
+3. Copy:
 
 ```bash
 sudo apt update
@@ -65,21 +65,15 @@ cd /mnt/chromeos/MyFiles/Downloads
 sudo apt install ./MCP.Code_0.3.0_amd64.deb
 ```
 
-4. Open the ChromeOS launcher, expand **Linux apps**, and start **MCP Code**.
+Open **MCP Code** from **Linux apps**.
 
-### Error: `libwebkit2gtk-4.1-0` is not installable
+[Debian 12+ release notes and SHA-256 checksums](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0-chromeos-beta.1)
 
-This normally means the Linux container uses Debian 11 or older. Do not add Debian 12 repositories manually, because mixing Debian releases can break the container. Update ChromeOS and use a Debian 12 Linux environment before installing MCP Code.
+## Share a project folder with Linux
 
-The AppImage does not bypass the WebKitGTK 4.1 system requirement.
-
-## 4. Share a project folder with Linux
-
-ChromeOS does not expose every local folder to Linux automatically.
-
-1. In the **Files** app, right-click your project folder.
+1. In the ChromeOS **Files** app, right-click the project folder.
 2. Choose **Share with Linux**.
-3. Add the shared folder as a project inside MCP Code.
+3. Add the shared folder inside MCP Code.
 4. Keep the project read-only until you are ready to test an approved edit.
 
 ## First test
@@ -93,10 +87,20 @@ Start with a disposable project or a Git-backed copy:
 5. Confirm that the diff appears in **Approvals** before anything is written.
 6. Approve the change and verify the file on disk.
 
+## Troubleshooting
+
+### `libwebkit2gtk-4.1-0` is not installable
+
+This means the Debian 12+ native package was used on Debian 11. Install the Debian 11 Web UI edition instead. Do not add Debian 12 repositories to the Debian 11 container.
+
+### The app opens in a Chrome tab
+
+That is expected for the Debian 11 Web UI edition. The server listens only on `127.0.0.1` and uses a short-lived session exchange before setting its local browser session.
+
 ## Known beta limits
 
 - Only Intel/AMD `x86_64` Chromebooks are supported.
-- Debian 12 or newer is required; Debian 11 is not supported by this Tauri 2 build.
-- The build has passed Linux CI, but has not yet been verified across Chromebook models.
+- Debian 11 uses the Web UI edition and does not include the Tauri auto-updater.
+- Debian 12+ uses the native Tauri edition.
 - ChromeOS file sharing and managed-device policies may restrict project access.
-- Report problems through [GitHub Issues](https://github.com/Axz-o/MCPCode/issues) with the Chromebook model, ChromeOS version, and the step that failed. Never include API keys, tunnel credentials, or private project files.
+- Report problems through [GitHub Issues](https://github.com/Axz-o/MCPCode/issues) with the Chromebook model, ChromeOS version, Debian version, architecture, and the complete error. Never include API keys, tunnel credentials, serial numbers, or private project files.

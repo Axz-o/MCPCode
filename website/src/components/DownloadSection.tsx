@@ -76,10 +76,10 @@ const PLATFORMS: PlatformConfig[] = [
     iconBg: "bg-emerald-500/15 border-emerald-400/30 text-emerald-300",
     Icon: LinuxLogo,
     highlights: [
-      "Native .deb package for ChromeOS Linux",
-      "AppImage included as an alternative",
+      "Separate .deb packages for Debian 11 and 12+",
+      "Native Tauri UI on Debian 12+",
+      "Secure browser UI edition on Debian 11",
       "Local MCP, Secure Tunnel, and Approvals",
-      "Beta build for Intel/AMD Chromebooks",
     ],
   },
   {
@@ -220,7 +220,7 @@ export function DownloadSection() {
                   <div className="space-y-3">
                     <p className="text-xs text-[#b4b7c2]">
                       {activePlatform.id === "chromeos"
-                        ? `${SITE_CONFIG.chromeOsBetaTag} · .deb recommended · public prerelease`
+                        ? `Debian 11 and 12+ · amd64 · public prerelease`
                         : release.isDirectAsset
                         ? `${release.tag} · ${release.filename}${release.sizeBytes ? ` · ${(release.sizeBytes / 1048576).toFixed(1)} MB` : ""}`
                         : !release.checked
@@ -237,13 +237,13 @@ export function DownloadSection() {
                           className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f0f0f4] px-6 py-3 text-sm font-semibold text-[#0d0e12] shadow-[0_0_24px_rgba(255,255,255,0.14)] transition-colors hover:bg-white"
                         >
                           <Download className="h-4 w-4" />
-                          Download .deb
+                          Debian 12+ .deb
                         </a>
                         <a
-                          href={SITE_CONFIG.chromeOsAppImageUrl}
+                          href={SITE_CONFIG.chromeOsBullseyeDebUrl}
                           className="inline-flex items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-3 text-sm font-medium text-[#f0f0f4] transition-colors hover:bg-white/[0.07]"
                         >
-                          AppImage
+                          Debian 11 .deb
                           <ExternalLink className="h-3.5 w-3.5 text-[#9496a0]" />
                         </a>
                       </>
