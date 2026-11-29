@@ -16,6 +16,7 @@ import {
   Terminal,
   ShieldCheck,
   Star,
+  Laptop,
 } from "lucide-react";
 import { SITE_CONFIG, withBasePath } from "@/lib/site";
 import { useGitHubRelease } from "@/lib/useGitHubRelease";
@@ -76,15 +77,15 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
       initial={prefersReduced ? false : { opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-      className={`fixed top-0 inset-x-0 z-50 transition-colors duration-200 ${
-        scrolled || mobileOpen
-          ? "bg-[#0d0e12]/90 backdrop-blur-xl border-b border-white/[0.08]"
-          : "bg-[#0d0e12]/35 backdrop-blur-md border-b border-transparent"
-      }`}
+      className="fixed inset-x-0 top-0 z-50 px-3 pt-3 md:px-5"
     >
       <div
         ref={navRef}
-        className="relative max-w-6xl mx-auto px-5 md:px-8 h-16 flex items-center justify-between gap-4"
+        className={`relative mx-auto flex h-12 max-w-7xl items-center justify-between gap-3 rounded-2xl border px-3 transition-all duration-200 md:px-3.5 ${
+          scrolled || mobileOpen
+            ? "border-white/[0.12] bg-[#0d0e12]/92 shadow-[0_18px_50px_rgba(0,0,0,0.5)] backdrop-blur-2xl"
+            : "border-white/[0.08] bg-[#101116]/72 shadow-[0_12px_36px_rgba(0,0,0,0.32)] backdrop-blur-xl"
+        }`}
         onMouseLeave={scheduleClose}
       >
         {/* Brand: real Aurora squircle app icon */}
@@ -108,7 +109,7 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
         {/* Desktop pill navigation */}
         <nav
           aria-label="Primary"
-          className="hidden md:flex items-center gap-0.5 bg-white/[0.03] border border-white/[0.08] rounded-full px-1.5 py-1"
+          className="absolute left-1/2 hidden -translate-x-1/2 items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/20 p-1 shadow-inner md:flex"
         >
           <Link
             href="/"
@@ -216,7 +217,7 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.985 }}
               transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="hidden md:block absolute left-1/2 -translate-x-1/2 top-[calc(100%+8px)] w-[540px] max-w-[calc(100vw-2rem)] rounded-2xl border border-white/[0.12] bg-[#13151b] shadow-[0_28px_80px_rgba(0,0,0,0.88)] overflow-hidden"
+              className="absolute left-1/2 top-[calc(100%+10px)] hidden w-[560px] max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#13151b]/98 shadow-[0_28px_80px_rgba(0,0,0,0.88)] backdrop-blur-2xl md:block"
             >
               {openMenu === "guides" && (
                 <div>
@@ -243,6 +244,12 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
                     <div className="px-3.5 pt-3 pb-1 text-[11px] font-medium text-[#a8aab4]">Popular guides</div>
                     <div className="space-y-0.5">
                       {[
+                        {
+                          title: "Install on Chromebook",
+                          desc: "Install the public .deb beta through ChromeOS Linux.",
+                          href: "/guides/install-on-chromebook/",
+                          Icon: Laptop,
+                        },
                         {
                           title: "API Mode & Google Gemini",
                           desc: "Use OpenAI, Anthropic, xAI, and Gemini keys with workspace tools.",
@@ -371,7 +378,7 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
                             GitHub Releases
                           </div>
                           <div className="text-[11px] text-[#8b8e98]">
-                            Windows installers and release history
+                            Windows installers, Chromebook beta, and release history
                           </div>
                         </div>
                       </a>
@@ -392,7 +399,7 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
             animate={{ opacity: 1, y: 0 }}
             exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="md:hidden border-t border-white/[0.08] bg-[#0d0e12] px-5 py-4 space-y-2"
+            className="md:hidden mt-2 rounded-2xl border border-white/[0.1] bg-[#0d0e12]/96 px-4 py-4 shadow-[0_24px_60px_rgba(0,0,0,0.62)] backdrop-blur-2xl space-y-2"
           >
             {[
               { label: "Overview", href: "/" },

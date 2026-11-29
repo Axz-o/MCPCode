@@ -20,6 +20,7 @@ const footerGroups = [
     links: [
       { label: "All guides", href: "/guides/" },
       { label: "Connect to ChatGPT", href: "/guides/connect-chatgpt/" },
+      { label: "Install on Chromebook", href: "/guides/install-on-chromebook/" },
       { label: "API Mode & Gemini", href: "/guides/api-mode-providers/" },
       { label: "Reviewing diffs", href: "/guides/reviewing-and-approving-diffs/" },
       { label: "Troubleshooting", href: "/guides/troubleshooting-mcp-and-tunnel/" },
@@ -39,6 +40,7 @@ const footerGroups = [
 const repositoryLinks = [
   { label: "Source repository", href: SITE_CONFIG.repoUrl },
   { label: "Windows releases", href: SITE_CONFIG.releasesUrl },
+  { label: "Chromebook beta", href: SITE_CONFIG.chromeOsReleaseUrl },
   { label: "Report an issue", href: `${SITE_CONFIG.repoUrl}/issues` },
 ] as const;
 
