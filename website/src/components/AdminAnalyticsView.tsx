@@ -17,6 +17,8 @@ import {
   type ReleaseStatsSummary,
 } from "@/lib/adminStats";
 
+type ChartMode = "delta" | "total";
+
 const numberFormatter = new Intl.NumberFormat("pl-PL");
 const percentFormatter = new Intl.NumberFormat("pl-PL", {
   maximumFractionDigits: 1,
@@ -50,6 +52,17 @@ function formatSignedDelta(delta: number | null): string {
   return "0";
 }
 
+function getExtBarColor(ext: string): { bar: string; dot: string } {
+  switch (ext) {
+    case ".exe":
+      return { bar: "bg-emerald-400/85", dot: "bg-emerald-400" };
+    case ".msi":
+      return { bar: "bg-sky-400/85", dot: "bg-sky-400" };
+    default:
+      return { bar: "bg-zinc-300/75", dot: "bg-zinc-300" };
+  }
+}
+
 const RANGE_OPTIONS: { value: DailyRangeFilter; label: string }[] = [
   { value: "7d", label: "7 dni" },
   { value: "30d", label: "30 dni" },
@@ -79,6 +92,7 @@ export function AdminAnalyticsView({
 }: AdminAnalyticsViewProps) {
   const chartHeadingId = useId();
   const tablePanelId = useId();
+  const [chartMode, setChartMode] = useState<ChartMode>("delta");
   const [selectedDay, setSelectedDay] = useState<DailyStatPoint | null>(null);
   const [showTable, setShowTable] = useState(false);
 
@@ -87,14 +101,43 @@ export function AdminAnalyticsView({
     [summary.dailySeries, range]
   );
 
-  const maxIncrement = useMemo(() => {
-    let max = 0;
+  const rangeStats = useMemo(() => {
+    let deltaSum = 0;
+    let deltaCount = 0;
+    let peakDay: DailyStatPoint | null = null;
+    let maxDelta = 0;
+    let maxTotal = 0;
+
     for (const day of visibleSeries) {
-      const value = day.delta === null ? 0 : Math.max(0, day.delta);
-      if (value > max) max = value;
+      if (day.total > maxTotal) maxTotal = day.total;
+      if (day.delta !== null) {
+        const safeDelta = Math.max(0, day.delta);
+        deltaSum += safeDelta;
+        deltaCount += 1;
+        if (safeDelta >= maxDelta) {
+          maxDelta = safeDelta;
+          peakDay = day;
+        }
+      }
     }
-    return Math.max(max, 1);
+
+    const avgDelta = deltaCount > 0 ? Math.round(deltaSum / deltaCount) : 0;
+    return {
+      deltaSum,
+      avgDelta,
+      peakDay,
+      maxDelta: Math.max(maxDelta, 1),
+      maxTotal: Math.max(maxTotal, 1),
+    };
   }, [visibleSeries]);
+
+  const latestGrowthPct = useMemo(() => {
+    const len = summary.dailySeries.length;
+    if (len < 2 || summary.latestDelta === null) return null;
+    const prevTotal = summary.dailySeries[len - 2]?.total ?? 0;
+    if (prevTotal <= 0) return null;
+    return Math.round((summary.latestDelta / prevTotal) * 1000) / 10;
+  }, [summary.dailySeries, summary.latestDelta]);
 
   const maxVersionTotal = useMemo(
     () => Math.max(1, ...summary.byVersion.map((v) => v.total)),
@@ -113,8 +156,16 @@ export function AdminAnalyticsView({
     return visibleSeries[visibleSeries.length - 1] ?? null;
   }, [selectedDay, visibleSeries]);
 
+  const yMax = chartMode === "delta" ? rangeStats.maxDelta : rangeStats.maxTotal;
+  const avgLinePct =
+    chartMode === "delta" && rangeStats.avgDelta > 0
+      ? Math.min(95, Math.max(5, Math.round((rangeStats.avgDelta / yMax) * 100)))
+      : null;
+
   const formattedSyncTime = formatFetchedAt(summary.lastFetchedAt);
   const hasData = summary.latestDate !== null;
+  const topVersion = summary.byVersion[0] ?? null;
+  const labelStride = Math.max(1, Math.ceil(visibleSeries.length / 6));
   const firstDayLabel = visibleSeries[0] ? formatIsoDateShort(visibleSeries[0].date) : "";
   const midDayLabel =
     visibleSeries.length >= 3
@@ -218,40 +269,50 @@ export function AdminAnalyticsView({
         </div>
       )}
 
-      {/* Stale data banner */}
-      {summary.isStale && !error && (
+      {/* Stale data warning */}
+      {hasData && summary.isStale && (
         <div
           role="status"
-          className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex items-center gap-2"
+          className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-200 flex flex-wrap items-center justify-between gap-3"
         >
-          <Clock className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
-          <span>
-            Ostatni zapis z GitHub Releases ma ponad 26 godzin ({formattedSyncTime ?? summary.latestDate}). Sprawdź harmonogram workflow zbierania statystyk.
-          </span>
+          <div className="flex items-center gap-2">
+            <Clock className="w-4 h-4 shrink-0 text-amber-300" aria-hidden="true" />
+            <span>
+              Ostatni pomiar pochodzi sprzed ponad 26 godzin
+              {formattedSyncTime ? ` (${formattedSyncTime})` : ""}. Kolektor dzienny mógł jeszcze nie zapisać nowego snapshotu.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={loading}
+            onClick={onRefresh}
+            className="px-3 py-1.5 rounded-lg border border-amber-400/30 bg-amber-500/15 text-xs font-medium text-amber-100 hover:bg-amber-500/25 transition-[background-color,transform] duration-150 active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:opacity-50"
+          >
+            Sprawdź teraz
+          </button>
         </div>
       )}
 
       {/* Loading skeleton */}
       {loading && !hasData && (
-        <div className="space-y-4" aria-busy="true" aria-label="Ładowanie statystyk pobrań">
+        <div aria-label="Ładowanie statystyk" className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            {[0, 1, 2].map((idx) => (
+            {[0, 1, 2].map((item) => (
               <div
-                key={idx}
-                className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 space-y-3 animate-pulse motion-reduce:animate-none"
+                key={item}
+                className="h-28 rounded-xl border border-white/[0.08] bg-[#111318] p-5 flex flex-col justify-between animate-pulse motion-reduce:animate-none"
               >
                 <div className="h-3 w-28 rounded bg-white/[0.06]" />
-                <div className="h-8 w-24 rounded bg-white/[0.08]" />
-                <div className="h-3 w-36 rounded bg-white/[0.04]" />
+                <div className="h-7 w-20 rounded bg-white/[0.08]" />
               </div>
             ))}
           </div>
-          <div className="h-64 rounded-xl border border-white/[0.08] bg-[#111318] animate-pulse motion-reduce:animate-none" />
+          <div className="h-72 rounded-xl border border-white/[0.08] bg-[#111318] p-5 animate-pulse motion-reduce:animate-none" />
         </div>
       )}
 
       {/* Empty state */}
-      {!loading && !error && !hasData && (
+      {!loading && !hasData && !error && (
         <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-8 text-center space-y-2">
           <h2 className="text-sm font-semibold text-[#f0f0f4]">
             Brak zapisanych snapshotów pobrań
@@ -268,20 +329,41 @@ export function AdminAnalyticsView({
           {/* Compact KPI row */}
           <section aria-label="Podsumowanie pobrań" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
-              <div className="text-xs font-medium text-[#9496a0]">
-                Łączne pobrania assetów
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#9496a0]">
+                  Łączne pobrania assetów
+                </span>
+                {rangeStats.deltaSum > 0 && (
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-400/20 text-[11px] font-medium text-emerald-300 tabular-nums">
+                    +{numberFormatter.format(rangeStats.deltaSum)} w okresie
+                  </span>
+                )}
               </div>
               <div className="text-3xl font-semibold text-[#f0f0f4] mt-2 tabular-nums tracking-[-0.02em]">
                 {numberFormatter.format(summary.totalDownloads)}
               </div>
-              <div className="text-xs text-[#7d808c] mt-1">
-                Suma liczników GitHub Releases
+              <div className="text-xs text-[#7d808c] mt-1 tabular-nums">
+                .exe: {numberFormatter.format(summary.exeDownloads)} · .msi: {numberFormatter.format(summary.msiDownloads)}
+                {summary.otherDownloads > 0 ? ` · inne: ${numberFormatter.format(summary.otherDownloads)}` : ""}
               </div>
             </div>
 
             <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
-              <div className="text-xs font-medium text-[#9496a0]">
-                Zmiana ostatniego dnia
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#9496a0]">
+                  Zmiana ostatniego dnia
+                </span>
+                {latestGrowthPct !== null && (
+                  <span
+                    className={`px-2 py-0.5 rounded-md border text-[11px] font-medium tabular-nums ${
+                      latestGrowthPct > 0
+                        ? "bg-emerald-500/10 border-emerald-400/20 text-emerald-300"
+                        : "bg-white/[0.04] border-white/[0.08] text-[#9496a0]"
+                    }`}
+                  >
+                    {latestGrowthPct > 0 ? `+${percentFormatter.format(latestGrowthPct)}%` : `${percentFormatter.format(latestGrowthPct)}%`} d/d
+                  </span>
+                )}
               </div>
               <div
                 className={`text-3xl font-semibold mt-2 tabular-nums tracking-[-0.02em] ${
@@ -294,16 +376,23 @@ export function AdminAnalyticsView({
               >
                 {formatSignedDelta(summary.latestDelta)}
               </div>
-              <div className="text-xs text-[#7d808c] mt-1">
+              <div className="text-xs text-[#7d808c] mt-1 tabular-nums">
                 {summary.latestDelta === null
                   ? "Wymaga co najmniej 2 dni pomiarów"
-                  : "Względem poprzedniego snapshotu"}
+                  : `Średnio w okresie: +${numberFormatter.format(rangeStats.avgDelta)} / dzień`}
               </div>
             </div>
 
             <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
-              <div className="text-xs font-medium text-[#9496a0]">
-                Śledzone wydania i pliki
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-[#9496a0]">
+                  Śledzone wydania i pliki
+                </span>
+                {topVersion && (
+                  <span className="px-2 py-0.5 rounded-md bg-white/[0.04] border border-white/[0.08] text-[11px] font-mono text-[#d1d5db] tabular-nums">
+                    Top: {topVersion.tag}
+                  </span>
+                )}
               </div>
               <div className="text-3xl font-semibold text-[#f0f0f4] mt-2 tabular-nums tracking-[-0.02em]">
                 {numberFormatter.format(summary.trackedReleasesCount)}{" "}
@@ -311,8 +400,10 @@ export function AdminAnalyticsView({
                   / {numberFormatter.format(summary.trackedAssetsCount)} plików
                 </span>
               </div>
-              <div className="text-xs text-[#7d808c] mt-1">
-                Aktywne w ostatnim pomiarze ({summary.latestDate})
+              <div className="text-xs text-[#7d808c] mt-1 tabular-nums">
+                {topVersion
+                  ? `Lider ma ${percentFormatter.format(topVersion.sharePct)}% pobrań (${summary.latestDate})`
+                  : `Aktywne w ostatnim pomiarze (${summary.latestDate})`}
               </div>
             </div>
           </section>
@@ -322,17 +413,56 @@ export function AdminAnalyticsView({
             aria-labelledby={chartHeadingId}
             className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 space-y-4"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
               <div>
                 <h2 id={chartHeadingId} className="text-sm font-semibold text-[#f0f0f4]">
-                  Dzienne przyrosty pobrań
+                  {chartMode === "delta"
+                    ? "Dzienne przyrosty pobrań"
+                    : "Skumulowana liczba pobrań w czasie"}
                 </h2>
-                <p className="text-xs text-[#7d808c] mt-0.5">
-                  Przyrost pobrań assetów między kolejnymi snapshotami (UTC)
+                <p className="text-xs text-[#7d808c] mt-0.5 tabular-nums">
+                  {chartMode === "delta"
+                    ? rangeStats.peakDay
+                      ? `Średnio +${numberFormatter.format(rangeStats.avgDelta)}/dzień · Szczyt: +${numberFormatter.format(Math.max(0, rangeStats.peakDay.delta ?? 0))} (${formatIsoDateShort(rangeStats.peakDay.date)})`
+                      : "Przyrost pobrań assetów między kolejnymi snapshotami (UTC)"
+                    : "Podział warstwowy na instalatory .exe, pakiety .msi oraz pozostałe pliki"}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
+                {/* Mode switcher */}
+                <div
+                  role="group"
+                  aria-label="Tryb wykresu"
+                  className="inline-flex items-center rounded-lg border border-white/[0.08] bg-[#0d0e12] p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={chartMode === "delta"}
+                    onClick={() => setChartMode("delta")}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/70 ${
+                      chartMode === "delta"
+                        ? "bg-white/[0.12] text-[#f0f0f4]"
+                        : "text-[#9496a0] hover:text-[#f0f0f4]"
+                    }`}
+                  >
+                    Przyrost
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={chartMode === "total"}
+                    onClick={() => setChartMode("total")}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white/70 ${
+                      chartMode === "total"
+                        ? "bg-white/[0.12] text-[#f0f0f4]"
+                        : "text-[#9496a0] hover:text-[#f0f0f4]"
+                    }`}
+                  >
+                    Skumulowane
+                  </button>
+                </div>
+
+                {/* Range switcher */}
                 <div
                   role="group"
                   aria-label="Zakres dni wykresu"
@@ -374,10 +504,11 @@ export function AdminAnalyticsView({
             {/* Selected bar detail readout */}
             {activeDay && (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-[#0d0e12] px-3.5 py-2 text-xs">
-                <span className="font-mono text-[#d1d5db] tabular-nums">
-                  {activeDay.date}
-                </span>
-                <div className="flex flex-wrap items-center gap-4 tabular-nums">
+                <div className="flex items-center gap-2.5 tabular-nums">
+                  <span className="font-mono text-[#d1d5db]">
+                    {activeDay.date}
+                  </span>
+                  <span className="text-[#5a5c68]">·</span>
                   <span className="text-[#9496a0]">
                     Przyrost:{" "}
                     <strong className="text-emerald-400 font-semibold">
@@ -386,34 +517,50 @@ export function AdminAnalyticsView({
                         : `${formatSignedDelta(activeDay.delta)} pobrań`}
                     </strong>
                   </span>
-                  <span className="text-[#9496a0]">
-                    Stan licznika:{" "}
-                    <strong className="text-[#f0f0f4] font-medium">
+                </div>
+                <div className="flex flex-wrap items-center gap-3 tabular-nums text-[#9496a0]">
+                  <span>
+                    Łącznie:{" "}
+                    <strong className="text-[#f0f0f4] font-semibold">
                       {numberFormatter.format(activeDay.total)}
                     </strong>
                   </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                    .exe: <strong className="text-[#d1d5db]">{numberFormatter.format(activeDay.exe)}</strong>
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-sky-400" aria-hidden="true" />
+                    .msi: <strong className="text-[#d1d5db]">{numberFormatter.format(activeDay.msi)}</strong>
+                  </span>
+                  {activeDay.other > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-zinc-300" aria-hidden="true" />
+                      inne: <strong className="text-[#d1d5db]">{numberFormatter.format(activeDay.other)}</strong>
+                    </span>
+                  )}
                 </div>
               </div>
             )}
 
-            {/* Pure CSS/SVG bar chart with dedicated Y-axis gutter */}
+            {/* Pure CSS bar chart with dedicated Y-axis gutter */}
             <div
               role="region"
-              aria-label={`Wykres słupkowy dziennych przyrostów pobrań dla ${visibleSeries.length} dni. Najwyższy dzienny przyrost: ${numberFormatter.format(maxIncrement)}.`}
-              className="w-full pt-2"
+              aria-label={`Wykres słupkowy pobrań dla ${visibleSeries.length} dni. Maksymalna wartość na osi: ${numberFormatter.format(yMax)}.`}
+              className="w-full pt-3"
             >
-              <div className="flex items-stretch gap-2">
+              <div className="flex items-stretch gap-2.5">
                 {/* Non-overlapping Y-axis gutter */}
                 <div
                   aria-hidden="true"
-                  className="w-9 shrink-0 h-48 flex flex-col justify-between text-right text-[10px] font-mono text-[#7d808c] tabular-nums pb-1"
+                  className="w-9 shrink-0 h-52 flex flex-col justify-between text-right text-[10px] font-mono text-[#7d808c] tabular-nums pb-1"
                 >
-                  <span>{numberFormatter.format(maxIncrement)}</span>
-                  <span>{numberFormatter.format(Math.round(maxIncrement * 0.5))}</span>
+                  <span>{numberFormatter.format(yMax)}</span>
+                  <span>{numberFormatter.format(Math.round(yMax * 0.5))}</span>
                   <span>0</span>
                 </div>
 
-                <div className="relative flex-1 min-w-0 h-48 flex items-end gap-1 sm:gap-1.5 border-b border-white/[0.08] pb-1">
+                <div className="relative flex-1 min-w-0 h-52 flex items-end gap-1 sm:gap-2 border-b border-white/[0.08] pb-1">
                   {/* Horizontal reference lines */}
                   <div
                     aria-hidden="true"
@@ -427,15 +574,75 @@ export function AdminAnalyticsView({
                     ))}
                   </div>
 
+                  {/* Average reference line in delta mode */}
+                  {avgLinePct !== null && (
+                    <div
+                      aria-hidden="true"
+                      style={{ bottom: `${avgLinePct}%` }}
+                      className="pointer-events-none absolute inset-x-0 border-t border-emerald-400/25 z-0"
+                    />
+                  )}
+
                   {visibleSeries.map((day) => {
+                    const isSelected = activeDay?.date === day.date;
                     const increment = day.delta === null ? 0 : Math.max(0, day.delta);
+
+                    if (chartMode === "total") {
+                      const heightPct = Math.max(
+                        day.total > 0 ? 6 : 2,
+                        Math.round((day.total / yMax) * 100)
+                      );
+                      const exePct = day.total > 0 ? (day.exe / day.total) * 100 : 0;
+                      const msiPct = day.total > 0 ? (day.msi / day.total) * 100 : 0;
+                      const otherPct = day.total > 0 ? (day.other / day.total) * 100 : 0;
+
+                      return (
+                        <button
+                          key={day.date}
+                          type="button"
+                          onClick={() => setSelectedDay(day)}
+                          onMouseEnter={() => setSelectedDay(day)}
+                          onFocus={() => setSelectedDay(day)}
+                          aria-label={`${day.date}: łącznie ${numberFormatter.format(day.total)} pobrań (.exe ${day.exe}, .msi ${day.msi}, inne ${day.other})`}
+                          className="relative z-10 flex-1 min-w-0 h-full flex flex-col justify-end items-center group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 rounded-t"
+                        >
+                          {isSelected && (
+                            <span
+                              aria-hidden="true"
+                              className="mb-1 text-[10px] font-mono font-semibold text-[#f0f0f4] tabular-nums leading-none"
+                            >
+                              {numberFormatter.format(day.total)}
+                            </span>
+                          )}
+                          <div
+                            style={{ height: `${heightPct}%` }}
+                            className={`w-full rounded-t-md overflow-hidden flex flex-col justify-end transition-[opacity,transform] duration-150 ease-out motion-reduce:transition-none ${
+                              isSelected
+                                ? "opacity-100 ring-1 ring-white/30"
+                                : "opacity-80 group-hover:opacity-100"
+                            }`}
+                          >
+                            {otherPct > 0 && (
+                              <div style={{ height: `${otherPct}%` }} className="w-full bg-zinc-300/80" />
+                            )}
+                            {msiPct > 0 && (
+                              <div style={{ height: `${msiPct}%` }} className="w-full bg-sky-400/85" />
+                            )}
+                            {exePct > 0 && (
+                              <div style={{ height: `${exePct}%` }} className="w-full bg-emerald-400/85" />
+                            )}
+                          </div>
+                        </button>
+                      );
+                    }
+
                     const heightPct =
                       day.delta === null
                         ? 4
                         : increment === 0
                           ? 3
-                          : Math.max(8, Math.round((increment / maxIncrement) * 100));
-                    const isSelected = activeDay?.date === day.date;
+                          : Math.max(8, Math.round((increment / yMax) * 100));
+
                     return (
                       <button
                         key={day.date}
@@ -448,19 +655,27 @@ export function AdminAnalyticsView({
                             ? "pomiar początkowy"
                             : `przyrost ${formatSignedDelta(day.delta)} pobrań`
                         }, łącznie ${numberFormatter.format(day.total)}`}
-                        className="relative z-10 flex-1 min-w-0 h-full flex items-end group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 rounded-sm"
+                        className="relative z-10 flex-1 min-w-0 h-full flex flex-col justify-end items-center group focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 rounded-t"
                       >
-                        <span
-                          style={{ height: `${heightPct}%` }}
-                          className={`w-full rounded-t-md transition-[opacity,transform,background-color] duration-150 ease-out motion-reduce:transition-none ${
+                        {isSelected && day.delta !== null && (
+                          <span
+                            aria-hidden="true"
+                            className="mb-1 text-[10px] font-mono font-semibold text-emerald-300 tabular-nums leading-none"
+                          >
+                            {formatSignedDelta(day.delta)}
+                          </span>
+                        )}
+                        <div
+                          className={`w-full rounded-t-md transition-[background-color,opacity] duration-150 ease-out motion-reduce:transition-none ${
                             day.delta === null
                               ? "bg-white/[0.14]"
-                              : increment > 0
-                                ? isSelected
-                                  ? "bg-emerald-400"
-                                  : "bg-emerald-400/70 group-hover:bg-emerald-400"
-                                : "bg-white/[0.12] group-hover:bg-white/[0.22]"
+                              : isSelected
+                                ? "bg-emerald-400 border-t border-emerald-200/70"
+                                : increment > 0
+                                  ? "bg-emerald-500/75 group-hover:bg-emerald-400/90 border-t border-emerald-300/40"
+                                  : "bg-white/[0.12] group-hover:bg-white/[0.2]"
                           }`}
+                          style={{ height: `${heightPct}%` }}
                         />
                       </button>
                     );
@@ -468,46 +683,115 @@ export function AdminAnalyticsView({
                 </div>
               </div>
 
-              {/* Clean non-clipping X-axis date range labels */}
-              <div className="pl-11 flex items-center justify-between gap-2 pt-2 text-[11px] font-mono text-[#7d808c] tabular-nums">
-                <span>{firstDayLabel}</span>
-                {midDayLabel && <span>{midDayLabel}</span>}
-                {lastDayLabel && <span>{lastDayLabel}</span>}
+              {/* X-axis labels */}
+              {visibleSeries.length <= 12 ? (
+                <div className="flex gap-1 sm:gap-2 pl-11.5 pt-2 text-[10px] font-mono text-[#7d808c] tabular-nums">
+                  {visibleSeries.map((day, idx) => {
+                    const showLabel =
+                      idx === 0 ||
+                      idx === visibleSeries.length - 1 ||
+                      idx % labelStride === 0;
+                    return (
+                      <div key={day.date} className="flex-1 min-w-0 text-center truncate">
+                        {showLabel ? formatIsoDateShort(day.date) : ""}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 pl-11.5 pt-2 text-[10px] font-mono text-[#7d808c] tabular-nums">
+                  <span>{firstDayLabel}</span>
+                  <span>{midDayLabel}</span>
+                  <span>{lastDayLabel}</span>
+                </div>
+              )}
+
+              {/* Chart legend */}
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-3 text-[11px] text-[#7d808c]">
+                {chartMode === "total" ? (
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400/85" aria-hidden="true" />
+                      .exe
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-sky-400/85" aria-hidden="true" />
+                      .msi
+                    </span>
+                    {summary.otherDownloads > 0 && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-sm bg-zinc-300/80" aria-hidden="true" />
+                        Inne (.deb / pozostałe)
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-4">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500/80" aria-hidden="true" />
+                      Dzienny przyrost
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 border-t border-emerald-400/40" aria-hidden="true" />
+                      Średnia ({numberFormatter.format(rangeStats.avgDelta)}/dzień)
+                    </span>
+                  </div>
+                )}
+                <span className="tabular-nums">
+                  Dni w widoku: {numberFormatter.format(visibleSeries.length)}
+                </span>
               </div>
             </div>
 
-            {/* Accessible data table */}
+            {/* Optional accessible data table */}
             {showTable && (
-              <div id={tablePanelId} className="overflow-x-auto border-t border-white/[0.08] pt-3">
+              <div
+                id={tablePanelId}
+                className="overflow-x-auto border-t border-white/[0.08] pt-4"
+              >
                 <table className="w-full text-left text-xs tabular-nums">
-                  <thead className="bg-[#0d0e12] text-[#9496a0] border-b border-white/[0.06]">
+                  <thead className="text-[#7d808c] border-b border-white/[0.06]">
                     <tr>
-                      <th className="px-3.5 py-2.5 font-medium">Data (UTC)</th>
-                      <th className="px-3.5 py-2.5 font-medium text-right">Stan licznika</th>
-                      <th className="px-3.5 py-2.5 font-medium text-right">Przyrost dzienny</th>
+                      <th className="py-2 pr-4 font-medium">Data</th>
+                      <th className="py-2 pr-4 font-medium">.exe</th>
+                      <th className="py-2 pr-4 font-medium">.msi</th>
+                      <th className="py-2 pr-4 font-medium">Inne</th>
+                      <th className="py-2 pr-4 font-medium">Stan licznika</th>
+                      <th className="py-2 text-right font-medium">Przyrost</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-white/[0.05]">
                     {[...visibleSeries].reverse().map((day) => (
                       <tr key={day.date} className="hover:bg-white/[0.02]">
-                        <td className="px-3.5 py-2.5 font-mono text-[#d1d5db]">
-                          {day.date}
+                        <td className="py-2.5 pr-4 font-mono text-[#d1d5db]">{day.date}</td>
+                        <td className="py-2.5 pr-4 text-[#9496a0]">
+                          {numberFormatter.format(day.exe)}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right text-[#f0f0f4] font-medium">
+                        <td className="py-2.5 pr-4 text-[#9496a0]">
+                          {numberFormatter.format(day.msi)}
+                        </td>
+                        <td className="py-2.5 pr-4 text-[#9496a0]">
+                          {numberFormatter.format(day.other)}
+                        </td>
+                        <td className="py-2.5 pr-4 font-medium text-[#f0f0f4]">
                           {numberFormatter.format(day.total)}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right">
-                          <span
-                            className={
-                              day.delta !== null && day.delta > 0
-                                ? "text-emerald-400 font-medium"
-                                : "text-[#9496a0]"
-                            }
-                          >
-                            {day.delta === null
-                              ? "Pomiar początkowy"
-                              : `${formatSignedDelta(day.delta)} pobrań`}
-                          </span>
+                        <td className="py-2.5 text-right">
+                          {day.delta === null ? (
+                            <span className="text-[#7d808c]">Pomiar początkowy</span>
+                          ) : (
+                            <span
+                              className={
+                                day.delta > 0
+                                  ? "text-emerald-400 font-medium"
+                                  : day.delta < 0
+                                    ? "text-red-300 font-medium"
+                                    : "text-[#9496a0]"
+                              }
+                            >
+                              {formatSignedDelta(day.delta)}
+                            </span>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -517,8 +801,8 @@ export function AdminAnalyticsView({
             )}
           </section>
 
-          {/* Horizontal breakdown charts */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {/* Horizontal bars: Breakdown by version & asset type */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* By release */}
             <section
               aria-label="Podział według wydania"
@@ -530,18 +814,22 @@ export function AdminAnalyticsView({
                 </h2>
                 <span className="text-xs text-[#7d808c] tabular-nums">
                   {numberFormatter.format(summary.byVersion.length)}{" "}
-                  {summary.byVersion.length === 1 ? "wydanie" : "wydań"}
+                  {summary.byVersion.length === 1 ? "wydanie" : "wydania"}
                 </span>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="space-y-4">
                 {summary.byVersion.map((ver) => {
                   const widthPct = Math.max(
                     ver.total > 0 ? 4 : 0,
                     Math.round((ver.total / maxVersionTotal) * 100)
                   );
+                  const exeShare = ver.total > 0 ? (ver.exe / ver.total) * 100 : 0;
+                  const msiShare = ver.total > 0 ? (ver.msi / ver.total) * 100 : 0;
+                  const otherShare = ver.total > 0 ? (ver.other / ver.total) * 100 : 0;
+
                   return (
-                    <div key={ver.tag} className="space-y-1.5">
+                    <div key={ver.tag} className="space-y-2">
                       <div className="flex items-baseline justify-between gap-2 text-xs">
                         <span className="font-mono font-medium text-[#f0f0f4] truncate">
                           {ver.tag}
@@ -560,8 +848,9 @@ export function AdminAnalyticsView({
                           </span>
                         </span>
                       </div>
+
                       <div
-                        className="h-2 w-full rounded-lg bg-[#0d0e12] overflow-hidden"
+                        className="h-2.5 w-full rounded-lg bg-[#0d0e12] overflow-hidden"
                         role="progressbar"
                         aria-label={`${ver.tag}: ${numberFormatter.format(ver.total)} pobrań`}
                         aria-valuenow={ver.total}
@@ -569,17 +858,41 @@ export function AdminAnalyticsView({
                         aria-valuemax={maxVersionTotal}
                       >
                         <div
-                          className="h-full rounded-lg bg-emerald-400/80"
+                          className="h-full flex rounded-lg overflow-hidden"
                           style={{ width: `${widthPct}%` }}
-                        />
+                        >
+                          {exeShare > 0 && (
+                            <div style={{ width: `${exeShare}%` }} className="h-full bg-emerald-400/85" />
+                          )}
+                          {msiShare > 0 && (
+                            <div style={{ width: `${msiShare}%` }} className="h-full bg-sky-400/85" />
+                          )}
+                          {otherShare > 0 && (
+                            <div style={{ width: `${otherShare}%` }} className="h-full bg-zinc-300/75" />
+                          )}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#7d808c] tabular-nums">
-                        {ver.assets.map((asset) => (
-                          <span key={asset.name} className="truncate max-w-full">
-                            <span className="font-mono">{asset.name}</span>:{" "}
-                            {numberFormatter.format(asset.downloads)}
-                          </span>
-                        ))}
+
+                      <div className="space-y-1">
+                        {ver.assets.map((asset) => {
+                          const colors = getExtBarColor(asset.ext);
+                          return (
+                            <div
+                              key={asset.name}
+                              className="flex items-center justify-between gap-2 rounded-lg bg-[#0d0e12] border border-white/[0.05] px-2.5 py-1.5 text-[11px] tabular-nums"
+                            >
+                              <span className="inline-flex items-center gap-1.5 min-w-0">
+                                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${colors.dot}`} aria-hidden="true" />
+                                <span className="font-mono text-[#b4b7c2] truncate">
+                                  {asset.name}
+                                </span>
+                              </span>
+                              <span className="shrink-0 font-medium text-[#f0f0f4]">
+                                {numberFormatter.format(asset.downloads)}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   );
@@ -602,17 +915,19 @@ export function AdminAnalyticsView({
                 </span>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="space-y-4">
                 {summary.byAssetType.map((item) => {
                   const widthPct = Math.max(
                     item.downloads > 0 ? 4 : 0,
                     Math.round((item.downloads / maxAssetTypeTotal) * 100)
                   );
+                  const colors = getExtBarColor(item.ext);
                   return (
                     <div key={item.ext} className="space-y-1.5">
                       <div className="flex items-baseline justify-between gap-2 text-xs">
-                        <span className="font-medium text-[#f0f0f4] truncate">
-                          {item.label}
+                        <span className="inline-flex items-center gap-2 font-medium text-[#f0f0f4] truncate">
+                          <span className={`w-2 h-2 rounded-full shrink-0 ${colors.dot}`} aria-hidden="true" />
+                          <span className="truncate">{item.label}</span>
                         </span>
                         <span className="shrink-0 tabular-nums text-[#b4b7c2]">
                           <strong className="text-[#f0f0f4] font-semibold">
@@ -629,7 +944,7 @@ export function AdminAnalyticsView({
                         </span>
                       </div>
                       <div
-                        className="h-2 w-full rounded-lg bg-[#0d0e12] overflow-hidden"
+                        className="h-2.5 w-full rounded-lg bg-[#0d0e12] overflow-hidden"
                         role="progressbar"
                         aria-label={`${item.label}: ${numberFormatter.format(item.downloads)} pobrań`}
                         aria-valuenow={item.downloads}
@@ -637,7 +952,7 @@ export function AdminAnalyticsView({
                         aria-valuemax={maxAssetTypeTotal}
                       >
                         <div
-                          className="h-full rounded-lg bg-white/75"
+                          className={`h-full rounded-lg ${colors.bar}`}
                           style={{ width: `${widthPct}%` }}
                         />
                       </div>
