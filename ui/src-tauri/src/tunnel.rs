@@ -682,7 +682,9 @@ fn extract_official_tunnel(archive_bytes: &[u8], destination: &Path) -> Result<P
         file.flush()
             .map_err(|e| format!("Could not finalize extracted tunnel file: {e}"))?;
         #[cfg(unix)]
-        if lower == "tunnel-client" || lower == "cloudflared" {
+        if file_name.eq_ignore_ascii_case("tunnel-client")
+            || file_name.eq_ignore_ascii_case("cloudflared")
+        {
             use std::os::unix::fs::PermissionsExt;
             let mut perms = fs::metadata(&output)
                 .map_err(|e| format!("Could not read extracted tunnel file permissions: {e}"))?
