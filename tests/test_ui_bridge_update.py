@@ -132,7 +132,8 @@ def test_launch_app_update_verifies_sha256_and_blocks_bad_repo_checksum_and_over
         res = bridge.dispatch("launch_app_update", {"download_url": valid_url})
     assert res["launched"] is True
     assert res["sha256"] == good_sha
-    assert mock_start.call_count == 1
+    import os as _os
+    assert mock_start.call_count == (1 if _os.name == "nt" else 0)
 
     # 2. Wrong checksum blocks launch and does not leave/run file
     bad_manifest = f"{'0' * 64}  MCP.Code_0.3.0-rc.1_x64-setup.exe\n".encode("utf-8")

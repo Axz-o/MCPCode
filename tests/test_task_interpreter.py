@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,11 @@ from mcp_code.ui_bridge import DesktopBridge
 
 def test_project_virtualenv_wins_with_spaces_in_path(tmp_path):
     root = tmp_path / "Trusted project with spaces"
-    interpreter = root / ".venv" / "Scripts" / "python.exe"
+    interpreter = (
+        root / ".venv" / "Scripts" / "python.exe"
+        if os.name == "nt"
+        else root / ".venv" / "bin" / "python"
+    )
     interpreter.parent.mkdir(parents=True)
     interpreter.write_bytes(b"fake executable for command selection")
     (root / "pyproject.toml").write_text("[project]\nname='sample'\n", encoding="utf-8")
