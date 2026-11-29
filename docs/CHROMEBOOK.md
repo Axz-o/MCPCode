@@ -1,11 +1,8 @@
 # Install MCP Code on a Chromebook
 
-MCP Code provides two public beta editions for Intel and AMD 64-bit Chromebooks (`x86_64` / `amd64`):
+MCP Code provides a public beta for Intel and AMD 64-bit Chromebooks (`x86_64` / `amd64`) running **Debian 12 Bookworm or newer** (native Tauri edition).
 
-- **Debian 12 or newer:** native Tauri desktop edition;
-- **Debian 11 Bullseye:** legacy Web UI edition that opens in the system Chrome browser.
-
-ARM Chromebooks are not supported yet. Do not mix Debian 11 and Debian 12 repositories.
+ARM Chromebooks and Debian 11 Bullseye are not supported yet. Do not mix Debian 11 and Debian 12 repositories.
 
 ## Check compatibility
 
@@ -16,21 +13,7 @@ cat /etc/os-release | grep -E "PRETTY_NAME|VERSION_ID"
 dpkg --print-architecture
 ```
 
-The architecture must be `amd64`. Then choose the matching package below.
-
-## Debian 11 Bullseye
-
-Download [`mcp-code_0.3.0-chromeos-bullseye.1_amd64.deb`](https://github.com/Axz-o/MCPCode/releases/download/v0.3.0-chromeos-bullseye.1/mcp-code_0.3.0-chromeos-bullseye.1_amd64.deb), keep it in **Downloads**, then copy:
-
-```bash
-cd /mnt/chromeos/MyFiles/Downloads
-sudo apt update
-sudo apt install -y ./mcp-code_0.3.0-chromeos-bullseye.1_amd64.deb
-```
-
-This edition does not require `libwebkit2gtk-4.1-0`. It runs a secured local server on `127.0.0.1` and opens MCP Code in a Chrome tab. Updates are installed through newer `.deb` packages instead of the Tauri auto-updater.
-
-Release and checksum: [v0.3.0-chromeos-bullseye.1](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0-chromeos-bullseye.1).
+The architecture must be `amd64` and `VERSION_ID` must be `12` or higher.
 
 ## Debian 12 Bookworm or newer
 
@@ -65,6 +48,6 @@ If the native package reports:
 mcp-code depends on libwebkit2gtk-4.1-0 but it is not installable
 ```
 
-the container is normally Debian 11. Install the Debian 11 Web UI edition above instead. Do not add Debian 12 repositories to a Debian 11 container.
+the container is normally Debian 11, which is not supported by this package. Do not add Debian 12 repositories to a Debian 11 container.
 
 For other errors, open a [GitHub issue](https://github.com/Axz-o/MCPCode/issues) and include the Chromebook model, ChromeOS version, Debian version, architecture, and the complete installation error. Never include API keys, tunnel credentials, serial numbers, or private project files.
