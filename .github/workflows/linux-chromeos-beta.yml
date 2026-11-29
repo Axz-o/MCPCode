@@ -9,7 +9,7 @@ on:
       - "v*-chromeos-beta*"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   linux-test-and-build:
@@ -89,3 +89,36 @@ jobs:
           name: mcp-code-linux-x64-beta
           path: release-artifacts/*
           if-no-files-found: error
+
+      - name: Publish Chromebook / Linux Beta prerelease
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          sed 's/^          //' <<'EOF' > /tmp/release-notes.md
+          ## MCP Code — Chromebook / Linux x64 Beta
+
+          Publiczna beta dla **Chromebooków z włączonym środowiskiem Linux (Intel / AMD x86_64)** oraz systemów Linux x64 (Debian/Ubuntu).
+          Stabilne wydanie Windows (`v0.3.0`) pozostaje bez zmian jako `Latest`.
+
+          ### Instalacja na Chromebooku (Linux / Crostini)
+          1. Włącz **Środowisko programistyczne Linux** w Ustawieniach ChromeOS (*Zaawansowane -> Deweloperzy -> Środowisko programistyczne Linux*).
+          2. Pobierz plik **`MCP Code_0.3.0_amd64.deb`**.
+          3. Kliknij dwukrotnie pobrany plik `.deb` w aplikacji **Pliki** na Chromebooku i wybierz **Zainstaluj za pomocą systemu Linux** (lub w terminalu Linux: `sudo apt install ./"MCP Code_0.3.0_amd64.deb"`).
+          4. Uruchom **MCP Code** z menu aplikacji Chromebooka.
+
+          ### Co zawiera ta beta
+          - Pełna aplikacja desktopowa Tauri + lokalny sidecar Python (`mcp-code-sidecar`) + UI Aurora.
+          - Automatyczne pobieranie i weryfikacja SHA-256 klienta tunelu (`tunnel-client` + `cloudflared` dla `linux-amd64`).
+          - Przechowywanie sekretów lokalnie z uprawnieniami `0600` (bez zależności od Windows DPAPI ani demona keyring).
+
+          ### Uwagi
+          - Wymagana architektura **x86_64 (Intel / AMD)** — Chromebooki ARM nie są jeszcze wspierane w tej becie.
+          - W razie problemów z instalacją `.deb` możesz też pobrać **`MCP Code_0.3.0_amd64.AppImage`** (`chmod +x` i uruchomienie z terminala).
+          EOF
+          gh release create "$TAG" \
+            --prerelease \
+            --title "MCP Code v0.3.0 — Chromebook / Linux x64 Beta" \
+            --notes-file /tmp/release-notes.md \
+            release-artifacts/*
