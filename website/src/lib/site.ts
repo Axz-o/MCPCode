@@ -30,7 +30,6 @@ export const SITE_CONFIG = {
   stage: "",
   releaseTag: "v0.3.0",
   chromeOsBetaTag: "v0.3.0-chromeos-beta.1",
-  chromeOsBullseyeTag: "v0.3.0-chromeos-bullseye.1",
   tagline: "Your local project. Connected to ChatGPT. Every edit stays under your control.",
   description:
     "Stop copying source code into ChatGPT. Connect a local project with MCP Code, inspect proposed changes, and approve every file edit before it touches disk.",
@@ -43,8 +42,6 @@ export const SITE_CONFIG = {
   chromeOsReleaseUrl: `https://github.com/${RELEASE_REPO}/releases/tag/v0.3.0-chromeos-beta.1`,
   chromeOsDebUrl: `https://github.com/${RELEASE_REPO}/releases/download/v0.3.0-chromeos-beta.1/MCP.Code_0.3.0_amd64.deb`,
   chromeOsAppImageUrl: `https://github.com/${RELEASE_REPO}/releases/download/v0.3.0-chromeos-beta.1/MCP.Code_0.3.0_amd64.AppImage`,
-  chromeOsBullseyeReleaseUrl: `https://github.com/${RELEASE_REPO}/releases/tag/v0.3.0-chromeos-bullseye.1`,
-  chromeOsBullseyeDebUrl: `https://github.com/${RELEASE_REPO}/releases/download/v0.3.0-chromeos-bullseye.1/mcp-code_0.3.0-chromeos-bullseye.1_amd64.deb`,
 } as const;
 
 export function withBasePath(path: string): string {
