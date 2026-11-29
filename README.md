@@ -12,7 +12,7 @@
 [![Platform](https://img.shields.io/badge/Windows-11%20x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/Axz-o/MCPCode/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-6366f1?style=flat-square)](LICENSE)
 
-[**Website**](https://axz-o.github.io/MCPCode/) · [**Download**](https://github.com/Axz-o/MCPCode/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Setup Guide**](docs/SETUP.md)
+[**Website**](https://axz-o.github.io/MCPCode/) · [**Download**](https://github.com/Axz-o/MCPCode/releases/latest) · [**Chromebook Beta**](docs/CHROMEBOOK.md) · [**Changelog**](CHANGELOG.md) · [**Setup Guide**](docs/SETUP.md)
 
 </div>
 
@@ -44,6 +44,10 @@ MCP Code pairs a native **Tauri v2** desktop shell (**Aurora UI**) for **Windows
 1. Download the latest `MCP Code` Windows installer (`.exe` NSIS setup or `.msi`) from [**GitHub Releases**](https://github.com/Axz-o/MCPCode/releases/latest).
 2. Run the installer and launch **MCP Code**.
 3. Follow the [Setup Guide](docs/SETUP.md) to add a project and pair ChatGPT.
+
+### Chromebook / Linux beta
+
+The public Chromebook beta requires an Intel/AMD `x86_64` Chromebook and a **Debian 12 or newer** Linux environment. See the [Chromebook installation guide](docs/CHROMEBOOK.md) for copyable compatibility checks, dependencies, installation commands, and the `libwebkit2gtk-4.1-0` troubleshooting path.
 
 ### Run from Source
 

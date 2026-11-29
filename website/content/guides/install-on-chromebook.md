@@ -17,10 +17,22 @@ You need:
 
 - a Chromebook with an **Intel or AMD 64-bit processor**;
 - the **Linux development environment** option in ChromeOS settings;
+- **Debian 12 (Bookworm) or newer** inside the Linux environment;
 - enough free storage for Linux and MCP Code;
 - a project folder shared with Linux.
 
 ARM Chromebooks are not supported by this beta.
+
+## Check compatibility first
+
+Open the ChromeOS **Terminal** and copy:
+
+```bash
+cat /etc/os-release | grep -E "PRETTY_NAME|VERSION_ID"
+dpkg --print-architecture
+```
+
+The supported combination is Debian `12` or newer with architecture `amd64`. Debian 11 does not provide the `libwebkit2gtk-4.1-0` package required by Tauri 2.
 
 ## 1. Turn on Linux
 
@@ -44,9 +56,22 @@ The release also includes an AppImage, but the `.deb` package is the simpler opt
 
 1. Open the ChromeOS **Files** app.
 2. Find `MCP.Code_0.3.0_amd64.deb` in **Downloads**.
-3. Double-click it.
-4. Choose **Install with Linux** and confirm.
-5. Open the ChromeOS launcher, expand **Linux apps**, and start **MCP Code**.
+3. Open the ChromeOS **Terminal** and copy:
+
+```bash
+sudo apt update
+sudo apt install -y libwebkit2gtk-4.1-0 libgtk-3-0
+cd /mnt/chromeos/MyFiles/Downloads
+sudo apt install ./MCP.Code_0.3.0_amd64.deb
+```
+
+4. Open the ChromeOS launcher, expand **Linux apps**, and start **MCP Code**.
+
+### Error: `libwebkit2gtk-4.1-0` is not installable
+
+This normally means the Linux container uses Debian 11 or older. Do not add Debian 12 repositories manually, because mixing Debian releases can break the container. Update ChromeOS and use a Debian 12 Linux environment before installing MCP Code.
+
+The AppImage does not bypass the WebKitGTK 4.1 system requirement.
 
 ## 4. Share a project folder with Linux
 
@@ -71,6 +96,7 @@ Start with a disposable project or a Git-backed copy:
 ## Known beta limits
 
 - Only Intel/AMD `x86_64` Chromebooks are supported.
+- Debian 12 or newer is required; Debian 11 is not supported by this Tauri 2 build.
 - The build has passed Linux CI, but has not yet been verified across Chromebook models.
 - ChromeOS file sharing and managed-device policies may restrict project access.
 - Report problems through [GitHub Issues](https://github.com/Axz-o/MCPCode/issues) with the Chromebook model, ChromeOS version, and the step that failed. Never include API keys, tunnel credentials, or private project files.
