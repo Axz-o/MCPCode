@@ -148,7 +148,7 @@ export function addedProjectId(value: unknown): number | null {
 const nowIso = () => new Date().toISOString()
 
 const state = {
-  version: '0.2.0',
+  version: '0.3.0',
   nextProjectId: 3,
   nextMessageId: 100,
   nextCommandId: 2,

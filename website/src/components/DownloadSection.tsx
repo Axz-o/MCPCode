@@ -80,7 +80,7 @@ const PLATFORMS: PlatformConfig[] = [
       "Keychain integration for API & tunnel keys",
       "Full Local MCP and Approvals support",
     ],
-    unavailableNote: "macOS builds will follow after the Windows alpha.",
+    unavailableNote: "macOS builds will follow after the Windows release.",
   },
   {
     id: "linux",
@@ -97,7 +97,7 @@ const PLATFORMS: PlatformConfig[] = [
       "Secret Service keyring integration",
       "Full Local MCP and Approvals support",
     ],
-    unavailableNote: "Linux packaging will follow after the Windows alpha.",
+    unavailableNote: "Linux packaging will follow after the Windows release.",
   },
 ];
 
@@ -128,7 +128,7 @@ export function DownloadSection() {
 
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.1] bg-white/[0.03] text-xs text-[#d1d5db] mb-4">
               <span className={`w-1.5 h-1.5 rounded-full ${release.isDirectAsset ? "bg-emerald-400" : "bg-[#8b8e98]"}`} />
-            <span>{release.tag ?? (release.accessRestricted ? "v0.1.0 Alpha · private release" : release.checked ? SITE_CONFIG.releaseTag : "Checking releases…")}</span>
+            <span>{release.tag ?? (release.accessRestricted ? "GitHub access required" : release.checked ? SITE_CONFIG.releaseTag : "Checking releases…")}</span>
           </div>
 
           <h2 className="text-3xl sm:text-4xl font-semibold text-[#f0f0f4] tracking-[-0.028em] mb-3">
@@ -294,7 +294,7 @@ export function DownloadSection() {
 
         <div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs text-[#9496a0]">
           <Link
-            href="/news/mcp-code-v0-1-0-alpha/"
+            href="/news/mcp-code-v0-3-0/"
             className="hover:text-[#f0f0f4] transition-colors"
           >
             Release Notes

@@ -7,7 +7,7 @@ readingTime: "5 min"
 badge: "API Mode"
 ---
 
-Alongside **MCP mode** (paired with ChatGPT Web), **MCP Code v0.2.0** lets you chat directly through **API Mode** using your own API keys for **OpenAI**, **Anthropic (Claude)**, **xAI (Grok)**, and **Google (Gemini)**.
+Alongside **MCP mode** (paired with ChatGPT Web), **MCP Code v0.3.0** lets you chat directly through **API Mode** using your own API keys for **OpenAI**, **Anthropic (Claude)**, **xAI (Grok)**, and **Google (Gemini)**.
 
 ## 1. Add an API key
 

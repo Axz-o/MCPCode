@@ -31,6 +31,29 @@ interface ChangelogEntry {
 
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
+    version: "0.3.0",
+    date: "2026-11-28",
+    tag: "v0.3.0",
+    sections: [
+      {
+        label: "Added",
+        items: [
+          "Zero Friction Gateway for pairing MCP Code with ChatGPT through an OAuth 2.1 connection flow.",
+          "Read-only and Staged edits modes with mandatory local approval before a proposed file change reaches disk.",
+          "Signed Windows updater bundles with in-app update verification.",
+        ],
+      },
+      {
+        label: "Improved",
+        items: [
+          "ChatGPT widget message delivery now uses an atomic lease so two open tabs cannot process the same command.",
+          "Valid desktop connections resume after restarts and temporary network interruptions without bypassing revoked access.",
+          "Project mismatch messages now show which project is connected before a prompt can be sent.",
+        ],
+      },
+    ],
+  },
+  {
     version: "0.2.0",
     date: "2026-11-22",
     tag: "v0.2.0",

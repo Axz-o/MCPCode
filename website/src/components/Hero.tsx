@@ -71,7 +71,7 @@ export function Hero() {
               <MicoMascot size={52} state="default" label="Mico" />
             </span>
           </span>
-          <span className="mt-2 block text-[#8f929c]">Your code stays in your hands.</span>
+          <span className="mt-2 block text-[#8f929c]">Your code. Your control.</span>
         </motion.h1>
 
         <motion.p
@@ -80,8 +80,8 @@ export function Hero() {
           transition={{ duration: 0.45, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
           className="text-base sm:text-lg text-[#a4a7b0] max-w-2xl mx-auto leading-relaxed mb-8"
         >
-          Work with Mico inside your local projects. Every proposed edit waits in a
-          readable diff until you explicitly approve it.
+          Stop copying source code into ChatGPT. Connect your local project, keep it
+          read-only by default, and approve every proposed edit in a readable diff.
         </motion.p>
 
         <motion.div
@@ -119,15 +119,15 @@ export function Hero() {
         >
           <span className="inline-flex items-center gap-1.5">
             <Lock className="w-3.5 h-3.5 text-emerald-400/80" />
-            Local MCP server on your machine
+            Read-only by default
           </span>
           <span className="inline-flex items-center gap-1.5">
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400/80" />
-            Approval-gated file writes
+            Every file edit needs approval
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Cpu className="w-3.5 h-3.5 text-emerald-400/80" />
-            Works with ChatGPT via Secure Tunnel
+            Built for ChatGPT and Windows 11
           </span>
         </motion.div>
       </div>

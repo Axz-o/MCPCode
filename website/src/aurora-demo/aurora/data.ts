@@ -110,7 +110,7 @@ export function readWorkspaceMeta(snapshot: Snapshot): AuroraWorkspaceMeta {
     ? snapshot.tasks.filter(item => item.status === 'pending').length
     : 0
   return {
-    version: snapshot.version || '0.2.0',
+    version: snapshot.version || '0.3.0',
     serverState: snapshot.server?.state ?? 'stopped',
     endpoint: snapshot.server?.endpoint ?? null,
     port: snapshot.server?.port ?? null,

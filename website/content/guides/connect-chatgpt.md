@@ -7,7 +7,7 @@ readingTime: "6 min"
 badge: "Setup Guide"
 ---
 
-This guide walks you through connecting **MCP Code (v0.1.0 Alpha)** to **ChatGPT Web** so you can send coding tasks from Mico, run them through your ChatGPT session, and review every proposed file edit locally in **Approvals** before it touches disk.
+This guide walks you through connecting **MCP Code v0.3.0** to **ChatGPT Web** so you can send coding tasks from Mico, run them through your ChatGPT session, and review every proposed file edit locally in **Approvals** before it touches disk.
 
 ## Before you start
 

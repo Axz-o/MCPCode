@@ -23,7 +23,7 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_CONFIG.siteUrl),
   title: {
-    default: `${SITE_CONFIG.name} | Local-first AI coding workspace`,
+    default: `${SITE_CONFIG.name} | Connect your local project to ChatGPT`,
     template: `%s | ${SITE_CONFIG.name}`,
   },
   description: SITE_CONFIG.description,
@@ -35,7 +35,7 @@ export const metadata: Metadata = {
     canonical: absoluteUrl("/"),
   },
   openGraph: {
-    title: `${SITE_CONFIG.name} | Local-first AI coding workspace`,
+    title: `${SITE_CONFIG.name} | Connect your local project to ChatGPT`,
     description: SITE_CONFIG.description,
     url: absoluteUrl("/"),
     siteName: SITE_CONFIG.name,
@@ -51,7 +51,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: `${SITE_CONFIG.name} | Local-first AI coding workspace`,
+    title: `${SITE_CONFIG.name} | Connect your local project to ChatGPT`,
     description: SITE_CONFIG.description,
     images: [absoluteUrl("/social-preview.png")],
   },

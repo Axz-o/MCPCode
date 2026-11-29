@@ -26,12 +26,12 @@ const resolvedSiteUrl = (
 
 export const SITE_CONFIG = {
   name: "MCP Code",
-  version: "0.2.0",
+  version: "0.3.0",
   stage: "",
-  releaseTag: "v0.2.0",
-  tagline: "Local-first AI workspace with approval-gated edits.",
+  releaseTag: "v0.3.0",
+  tagline: "Your local project. Connected to ChatGPT. Every edit stays under your control.",
   description:
-    "Connect ChatGPT and MCP clients to your local projects. Review every proposed file change in Approvals before it touches disk.",
+    "Stop copying source code into ChatGPT. Connect a local project with MCP Code, inspect proposed changes, and approve every file edit before it touches disk.",
   repoSlug: RELEASE_REPO,
   repoUrl: `https://github.com/${RELEASE_REPO}`,
   releasesUrl: `https://github.com/${RELEASE_REPO}/releases`,

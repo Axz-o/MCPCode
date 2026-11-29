@@ -1,7 +1,7 @@
 import { handleDemoTunnelInvoke } from './api'
 
 export async function getVersion(): Promise<string> {
-  return '0.2.0'
+  return '0.3.0'
 }
 
 export async function invoke<T = unknown>(cmd: string, args?: Record<string, unknown>): Promise<T> {
