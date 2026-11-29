@@ -2,18 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ShieldCheck,
-  LogOut,
-  RefreshCw,
-  Download,
-  KeyRound,
   Lock,
   AlertCircle,
   CheckCircle2,
-  Package,
-  TrendingUp,
 } from "lucide-react";
-import { RELEASE_REPO, withBasePath } from "@/lib/site";
+import { withBasePath } from "@/lib/site";
 import {
   decodeJwtClaims,
   getSupabaseClient,
@@ -22,8 +15,11 @@ import {
 } from "@/lib/supabase";
 import {
   computeReleaseSummary,
+  parseRangeParam,
+  type DailyRangeFilter,
   type ReleaseSnapshotRow,
 } from "@/lib/adminStats";
+import { AdminAnalyticsView } from "@/components/AdminAnalyticsView";
 
 type AuthStage =
   | "loading"
@@ -37,7 +33,9 @@ type AuthStage =
 
 export function AdminDashboard() {
   const supabase = useMemo(() => getSupabaseClient(), []);
-  const [stage, setStage] = useState<AuthStage>("loading");
+  const [stage, setStage] = useState<AuthStage>(() =>
+    isSupabaseConfigured() ? "loading" : "unconfigured"
+  );
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -59,6 +57,18 @@ export function AdminDashboard() {
   // Stats
   const [rows, setRows] = useState<ReleaseSnapshotRow[]>([]);
   const [statsLoading, setStatsLoading] = useState(false);
+  const [range, setRange] = useState<DailyRangeFilter>(() => {
+    if (typeof window === "undefined") return "30d";
+    return parseRangeParam(new URLSearchParams(window.location.search).get("range"));
+  });
+
+  const handleRangeChange = useCallback((next: DailyRangeFilter) => {
+    setRange(next);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("range", next);
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  }, []);
 
   const fetchStats = useCallback(async () => {
     if (!supabase) return;
@@ -173,7 +183,6 @@ export function AdminDashboard() {
 
   useEffect(() => {
     if (!isSupabaseConfigured()) {
-      setStage("unconfigured");
       return;
     }
 
@@ -182,9 +191,11 @@ export function AdminDashboard() {
     const isInviteUrl =
       rawHash.includes("type=invite") || rawSearch.includes("type=invite");
 
-    void evaluateSession(isInviteUrl);
+    const initTimer = window.setTimeout(() => {
+      void evaluateSession(isInviteUrl);
+    }, 0);
 
-    if (!supabase) return;
+    if (!supabase) return () => window.clearTimeout(initTimer);
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -197,7 +208,10 @@ export function AdminDashboard() {
       }
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      window.clearTimeout(initTimer);
+      subscription.unsubscribe();
+    };
   }, [evaluateSession, supabase]);
 
   async function handleSetPassword(e: React.FormEvent) {
@@ -606,203 +620,16 @@ export function AdminDashboard() {
       )}
 
       {stage === "dashboard" && (
-        <div className="space-y-6">
-          {/* Top header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
-            <div className="flex items-center gap-3">
-              <img
-                src={withBasePath("/app-icon.png")}
-                alt="MCP Code"
-                width={38}
-                height={38}
-                className="w-9 h-9 rounded-xl object-cover"
-              />
-              <div>
-                <div className="flex items-center gap-2">
-                  <h1 className="text-2xl font-semibold text-[#f0f0f4] tracking-[-0.02em]">
-                    Statystyki pobrań
-                  </h1>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/25 text-[11px] font-medium text-emerald-300">
-                    <ShieldCheck className="w-3 h-3" />
-                    AAL2 · TOTP
-                  </span>
-                </div>
-                <p className="text-xs text-[#7d808c]">
-                  Źródło: GitHub Releases ({RELEASE_REPO})
-                  {summary.latestDate ? ` · Ostatni pomiar: ${summary.latestDate}` : ""}
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5">
-              <button
-                type="button"
-                disabled={statsLoading}
-                onClick={() => void fetchStats()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-white/[0.1] bg-[#111318] hover:bg-[#161920] text-xs font-medium text-[#f0f0f4] transition-colors disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${statsLoading ? "animate-spin" : ""}`} />
-                Odśwież
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleSignOut()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border border-white/[0.1] bg-[#111318] hover:bg-[#161920] text-xs font-medium text-[#9496a0] hover:text-[#f0f0f4] transition-colors"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-                Wyloguj
-              </button>
-            </div>
-          </div>
-
-          {/* KPI cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="rounded-2xl border border-white/[0.09] bg-[#111318] p-5">
-              <div className="flex items-center justify-between text-xs text-[#9496a0] mb-2">
-                <span>Łączna liczba pobrań</span>
-                <Download className="w-4 h-4 text-emerald-400" />
-              </div>
-              <div className="text-3xl font-semibold text-[#f0f0f4]">
-                {summary.totalDownloads.toLocaleString("pl-PL")}
-              </div>
-              <div className="text-xs text-[#7d808c] mt-1">pobrania łącznie</div>
-            </div>
-
-            <div className="rounded-2xl border border-white/[0.09] bg-[#111318] p-5">
-              <div className="flex items-center justify-between text-xs text-[#9496a0] mb-2">
-                <span>Instalatory .exe</span>
-                <Package className="w-4 h-4 text-sky-400" />
-              </div>
-              <div className="text-3xl font-semibold text-[#f0f0f4]">
-                {summary.exeDownloads.toLocaleString("pl-PL")}
-              </div>
-              <div className="text-xs text-[#7d808c] mt-1">pobrania plików .exe</div>
-            </div>
-
-            <div className="rounded-2xl border border-white/[0.09] bg-[#111318] p-5">
-              <div className="flex items-center justify-between text-xs text-[#9496a0] mb-2">
-                <span>Pakiety .msi</span>
-                <KeyRound className="w-4 h-4 text-indigo-400" />
-              </div>
-              <div className="text-3xl font-semibold text-[#f0f0f4]">
-                {summary.msiDownloads.toLocaleString("pl-PL")}
-              </div>
-              <div className="text-xs text-[#7d808c] mt-1">pobrania plików .msi</div>
-            </div>
-          </div>
-
-          {/* Breakdown by version */}
-          <section className="rounded-2xl border border-white/[0.09] bg-[#111318] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#f0f0f4]">
-                Podział według wersji i plików
-              </h2>
-              <span className="text-xs text-[#7d808c]">
-                {summary.byVersion.length} {summary.byVersion.length === 1 ? "wersja" : "wersje"}
-              </span>
-            </div>
-
-            {summary.byVersion.length === 0 ? (
-              <div className="p-6 text-sm text-[#9496a0]">
-                Brak zapisanych pomiarów. Uruchom zadanie zbierania statystyk, aby zapisać pierwszy stan liczników.
-              </div>
-            ) : (
-              <div className="divide-y divide-white/[0.06]">
-                {summary.byVersion.map((ver) => (
-                  <div key={ver.tag} className="p-5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-sm font-semibold text-[#f0f0f4]">
-                        {ver.tag}
-                      </span>
-                      <div className="flex items-center gap-4 text-xs text-[#9496a0]">
-                        <span>.exe: <strong className="text-[#f0f0f4]">{ver.exe}</strong></span>
-                        <span>.msi: <strong className="text-[#f0f0f4]">{ver.msi}</strong></span>
-                        <span>Razem: <strong className="text-emerald-300">{ver.total} pobrań</strong></span>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      {ver.assets.map((asset) => (
-                        <div
-                          key={asset.name}
-                          className="flex items-center justify-between gap-3 rounded-xl bg-[#0d0e12] border border-white/[0.06] px-3.5 py-2 text-xs"
-                        >
-                          <span className="font-mono text-[#d1d5db] truncate">
-                            {asset.name}
-                          </span>
-                          <span className="shrink-0 font-medium text-[#f0f0f4]">
-                            {asset.downloads} pobrań
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Daily increments */}
-          <section className="rounded-2xl border border-white/[0.09] bg-[#111318] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-white/[0.07] flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-emerald-400" />
-                <h2 className="text-sm font-semibold text-[#f0f0f4]">
-                  Dzienne przyrosty od pierwszego pomiaru
-                </h2>
-              </div>
-              <span className="text-xs text-[#7d808c]">1 zapis / dzień (UTC)</span>
-            </div>
-
-            {summary.dailySeries.length === 0 ? (
-              <div className="p-6 text-sm text-[#9496a0]">
-                Brak historii dziennej.
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-[#0f1116] text-[#7d808c] border-b border-white/[0.06]">
-                    <tr>
-                      <th className="px-5 py-3 font-medium">Data</th>
-                      <th className="px-5 py-3 font-medium">.exe</th>
-                      <th className="px-5 py-3 font-medium">.msi</th>
-                      <th className="px-5 py-3 font-medium">Stan licznika (pobrania)</th>
-                      <th className="px-5 py-3 font-medium text-right">Dzienny przyrost</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.05]">
-                    {[...summary.dailySeries].reverse().map((day) => (
-                      <tr key={day.date} className="hover:bg-white/[0.02]">
-                        <td className="px-5 py-3 font-mono text-[#d1d5db]">
-                          {day.date}
-                        </td>
-                        <td className="px-5 py-3 text-[#9496a0]">{day.exe}</td>
-                        <td className="px-5 py-3 text-[#9496a0]">{day.msi}</td>
-                        <td className="px-5 py-3 font-medium text-[#f0f0f4]">
-                          {day.total} pobrań
-                        </td>
-                        <td className="px-5 py-3 text-right">
-                          {day.delta === null ? (
-                            <span className="text-[#7d808c]">Pomiar początkowy</span>
-                          ) : (
-                            <span
-                              className={
-                                day.delta > 0 ? "text-emerald-400 font-medium" : "text-[#9496a0]"
-                              }
-                            >
-                              {day.delta >= 0 ? `+${day.delta}` : day.delta} pobrań
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </div>
+        <AdminAnalyticsView
+          summary={summary}
+          loading={statsLoading}
+          error={error}
+          busy={busy}
+          range={range}
+          onRangeChange={handleRangeChange}
+          onRefresh={() => void fetchStats()}
+          onSignOut={() => void handleSignOut()}
+        />
       )}
     </div>
   );
