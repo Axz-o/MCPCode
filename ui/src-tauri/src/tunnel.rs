@@ -2373,7 +2373,9 @@ mcp:
         fs::write(&wrong_file, b"nope").expect("write wrong file");
         assert!(find_executable_with_managed(wrong_file.to_str().unwrap(), None).is_err());
 
-        let valid_custom = root.join(exe_name());
+        let valid_custom_dir = root.join("custom");
+        fs::create_dir_all(&valid_custom_dir).expect("create custom dir");
+        let valid_custom = valid_custom_dir.join(exe_name());
         fs::write(&valid_custom, b"custom-exe").expect("write valid custom exe");
         let found_custom = find_executable_with_managed(valid_custom.to_str().unwrap(), None)
             .expect("valid custom tunnel-client.exe accepted");
