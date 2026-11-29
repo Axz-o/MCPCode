@@ -55,7 +55,7 @@ export function Hero() {
             Latest
           </span>
           <span className="text-[11px] sm:text-xs font-medium text-[#b4b7c2] pr-2">
-            {release.tag ?? SITE_CONFIG.releaseTag} · Windows 11
+            {release.tag ?? SITE_CONFIG.releaseTag} · Windows 11 + Chromebook beta
           </span>
         </motion.div>
 
@@ -127,7 +127,7 @@ export function Hero() {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <Cpu className="w-3.5 h-3.5 text-emerald-400/80" />
-            Built for ChatGPT and Windows 11
+            Windows 11 + Chromebook beta
           </span>
         </motion.div>
       </div>

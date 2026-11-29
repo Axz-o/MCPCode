@@ -3,12 +3,12 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ArrowRight, Check, BookOpen, Star } from "lucide-react";
+import { ArrowRight, Check, BookOpen, Star, Download, ExternalLink } from "lucide-react";
 import { SITE_CONFIG, withBasePath } from "@/lib/site";
 import { useGitHubRelease } from "@/lib/useGitHubRelease";
 import { DownloadButton } from "./DownloadButton";
 
-type PlatformId = "windows" | "macos" | "linux";
+type PlatformId = "windows" | "chromeos" | "macos";
 
 function WindowsLogo({ className = "w-6 h-6" }: { className?: string }) {
   return (
@@ -66,6 +66,23 @@ const PLATFORMS: PlatformConfig[] = [
     ],
   },
   {
+    id: "chromeos",
+    name: "Chromebook",
+    osRequirement: "ChromeOS Linux · Intel/AMD x64",
+    available: true,
+    statusLabel: "Public beta",
+    accentGradient:
+      "radial-gradient(circle at 15% 15%, rgba(52, 211, 153, 0.13), transparent 58%)",
+    iconBg: "bg-emerald-500/15 border-emerald-400/30 text-emerald-300",
+    Icon: LinuxLogo,
+    highlights: [
+      "Native .deb package for ChromeOS Linux",
+      "AppImage included as an alternative",
+      "Local MCP, Secure Tunnel, and Approvals",
+      "Beta build for Intel/AMD Chromebooks",
+    ],
+  },
+  {
     id: "macos",
     name: "macOS",
     osRequirement: "Apple Silicon & Intel (macOS 13+)",
@@ -78,26 +95,9 @@ const PLATFORMS: PlatformConfig[] = [
     highlights: [
       "Universal .dmg for Apple Silicon and Intel",
       "Keychain integration for API & tunnel keys",
-      "Full Local MCP and Approvals support",
+      "Local MCP and Approvals support",
     ],
-    unavailableNote: "macOS builds will follow after the Windows release.",
-  },
-  {
-    id: "linux",
-    name: "Linux",
-    osRequirement: "AppImage & .deb (x64)",
-    available: false,
-    statusLabel: "Unavailable",
-    accentGradient:
-      "radial-gradient(circle at 15% 15%, rgba(52, 211, 153, 0.09), transparent 58%)",
-    iconBg: "bg-white/[0.04] border-white/[0.09] text-[#9496a0]",
-    Icon: LinuxLogo,
-    highlights: [
-      "AppImage and Debian packages",
-      "Secret Service keyring integration",
-      "Full Local MCP and Approvals support",
-    ],
-    unavailableNote: "Linux packaging will follow after the Windows release.",
+    unavailableNote: "macOS builds are not available yet.",
   },
 ];
 
@@ -202,7 +202,7 @@ export function DownloadSection() {
                       </h3>
                       <span
                         className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                          activePlatform.available && release.isDirectAsset
+                          activePlatform.available && (activePlatform.id === "chromeos" || release.isDirectAsset)
                             ? "bg-emerald-500/15 border-emerald-400/25 text-emerald-300"
                             : "bg-white/[0.05] border-white/[0.1] text-[#9496a0]"
                         }`}
@@ -219,7 +219,9 @@ export function DownloadSection() {
                 {activePlatform.available ? (
                   <div className="space-y-3">
                     <p className="text-xs text-[#b4b7c2]">
-                      {release.isDirectAsset
+                      {activePlatform.id === "chromeos"
+                        ? `${SITE_CONFIG.chromeOsBetaTag} · .deb recommended · public prerelease`
+                        : release.isDirectAsset
                         ? `${release.tag} · ${release.filename}${release.sizeBytes ? ` · ${(release.sizeBytes / 1048576).toFixed(1)} MB` : ""}`
                         : !release.checked
                           ? "Checking the current Windows installer on GitHub…"
@@ -228,8 +230,27 @@ export function DownloadSection() {
                           : "No public Windows installer was confirmed. Check GitHub Releases for availability."}
                     </p>
                     <div className="flex flex-wrap items-center gap-3">
-                    <DownloadButton label="Download for Windows" />
-                    {release.stars !== null && <a
+                    {activePlatform.id === "chromeos" ? (
+                      <>
+                        <a
+                          href={SITE_CONFIG.chromeOsDebUrl}
+                          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f0f0f4] px-6 py-3 text-sm font-semibold text-[#0d0e12] shadow-[0_0_24px_rgba(255,255,255,0.14)] transition-colors hover:bg-white"
+                        >
+                          <Download className="h-4 w-4" />
+                          Download .deb
+                        </a>
+                        <a
+                          href={SITE_CONFIG.chromeOsAppImageUrl}
+                          className="inline-flex items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-3 text-sm font-medium text-[#f0f0f4] transition-colors hover:bg-white/[0.07]"
+                        >
+                          AppImage
+                          <ExternalLink className="h-3.5 w-3.5 text-[#9496a0]" />
+                        </a>
+                      </>
+                    ) : (
+                      <DownloadButton label="Download for Windows" />
+                    )}
+                    {activePlatform.id === "windows" && release.stars !== null && <a
                       href={SITE_CONFIG.repoUrl}
                       target="_blank"
                       rel="noopener noreferrer"
@@ -278,12 +299,12 @@ export function DownloadSection() {
                 </ul>
 
                 <Link
-                  href="/guides/connect-chatgpt/"
+                  href={activePlatform.id === "chromeos" ? "/guides/install-on-chromebook/" : "/guides/connect-chatgpt/"}
                   className="inline-flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#161920] border border-white/[0.08] hover:border-white/[0.16] text-xs font-medium text-[#f0f0f4] transition-colors"
                 >
                   <span className="inline-flex items-center gap-2">
                     <BookOpen className="w-4 h-4 text-[#9496a0]" />
-                    Setup Guide
+                    {activePlatform.id === "chromeos" ? "Chromebook install guide" : "Setup Guide"}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5 text-[#9496a0]" />
                 </Link>
@@ -298,6 +319,12 @@ export function DownloadSection() {
             className="hover:text-[#f0f0f4] transition-colors"
           >
             Release Notes
+          </Link>
+          <Link
+            href="/guides/install-on-chromebook/"
+            className="hover:text-[#f0f0f4] transition-colors"
+          >
+            Chromebook guide
           </Link>
           <a
             href={SITE_CONFIG.releasesUrl}
