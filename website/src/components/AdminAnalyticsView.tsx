@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Table2,
 } from "lucide-react";
-import { RELEASE_REPO, withBasePath } from "@/lib/site";
+import { RELEASE_REPO } from "@/lib/site";
 import {
   filterDailySeries,
   type DailyRangeFilter,
@@ -181,18 +181,11 @@ export function AdminAnalyticsView({
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-5 border-b border-white/[0.08]">
         <div className="flex items-start sm:items-center gap-3 min-w-0">
-          <img
-            src={withBasePath("/app-icon.png")}
-            alt="MCP Code"
-            width={36}
-            height={36}
-            className="w-9 h-9 rounded-lg object-cover shrink-0"
-          />
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-semibold text-[#f0f0f4] tracking-[-0.02em]">
-                Statystyki pobrań
-              </h1>
+              <h2 className="text-base font-semibold text-[#f0f0f4] tracking-[-0.01em]">
+                Dzienne pomiary
+              </h2>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-400/25 text-[11px] font-medium text-emerald-300">
                 <ShieldCheck className="w-3 h-3" aria-hidden="true" />
                 AAL2 · TOTP

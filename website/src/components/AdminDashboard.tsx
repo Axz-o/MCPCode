@@ -20,6 +20,15 @@ import {
   type ReleaseSnapshotRow,
 } from "@/lib/adminStats";
 import { AdminAnalyticsView } from "@/components/AdminAnalyticsView";
+import {
+  AdminShell,
+  parseSectionParam,
+  type AdminContent,
+  type AdminSection,
+} from "@/components/admin/AdminShell";
+import { AdminOverviewView } from "@/components/admin/AdminOverviewView";
+import { AdminReleasesView } from "@/components/admin/AdminReleasesView";
+import { AdminContentView } from "@/components/admin/AdminContentView";
 
 type AuthStage =
   | "loading"
@@ -31,8 +40,21 @@ type AuthStage =
   | "dashboard"
   | "denied";
 
-export function AdminDashboard() {
+export function AdminDashboard({ content }: { content: AdminContent }) {
   const supabase = useMemo(() => getSupabaseClient(), []);
+  const [section, setSection] = useState<AdminSection>(() => {
+    if (typeof window === "undefined") return "overview";
+    return parseSectionParam(new URLSearchParams(window.location.search).get("section"));
+  });
+
+  const handleSectionChange = useCallback((next: AdminSection) => {
+    setSection(next);
+    if (typeof window === "undefined") return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", next);
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+    window.scrollTo({ top: 0 });
+  }, []);
   const [stage, setStage] = useState<AuthStage>(() =>
     isSupabaseConfigured() ? "loading" : "unconfigured"
   );
@@ -316,7 +338,13 @@ export function AdminDashboard() {
   const summary = useMemo(() => computeReleaseSummary(rows), [rows]);
 
   return (
-    <div className="max-w-5xl mx-auto px-5 md:px-8">
+    <div
+      className={
+        stage === "dashboard"
+          ? ""
+          : "mx-auto flex min-h-screen max-w-5xl flex-col justify-center px-5 py-16 md:px-8"
+      }
+    >
       {stage === "loading" && (
         <div className="rounded-2xl border border-white/[0.08] bg-[#111318] p-8 text-center text-sm text-[#9496a0]">
           Sprawdzanie sesji…
@@ -620,16 +648,35 @@ export function AdminDashboard() {
       )}
 
       {stage === "dashboard" && (
-        <AdminAnalyticsView
-          summary={summary}
-          loading={statsLoading}
-          error={error}
-          busy={busy}
-          range={range}
-          onRangeChange={handleRangeChange}
-          onRefresh={() => void fetchStats()}
+        <AdminShell
+          section={section}
+          onSectionChange={handleSectionChange}
           onSignOut={() => void handleSignOut()}
-        />
+          busy={busy}
+        >
+          {section === "overview" && (
+            <AdminOverviewView
+              summary={summary}
+              statsLoading={statsLoading}
+              content={content}
+              onNavigate={handleSectionChange}
+            />
+          )}
+          {section === "downloads" && (
+            <AdminAnalyticsView
+              summary={summary}
+              loading={statsLoading}
+              error={error}
+              busy={busy}
+              range={range}
+              onRangeChange={handleRangeChange}
+              onRefresh={() => void fetchStats()}
+              onSignOut={() => void handleSignOut()}
+            />
+          )}
+          {section === "releases" && <AdminReleasesView content={content} />}
+          {section === "content" && <AdminContentView content={content} />}
+        </AdminShell>
       )}
     </div>
   );
