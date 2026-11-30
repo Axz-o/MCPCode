@@ -8,322 +8,369 @@ import {
   HardDrive,
   Cable,
   ArrowLeftRight,
-  Lock,
   Check,
+  X,
   FolderGit2,
   ArrowRight,
   RotateCcw,
+  Globe,
+  Server,
+  Lock,
 } from "lucide-react";
+import { motionEase } from "@/lib/motion";
+import { Reveal, SectionHeading, SpotlightCard } from "./ui/primitives";
 
-const PROVIDERS_ROW_1 = [
-  "ChatGPT Web (MCP)",
-  "Local MCP :8765",
-  "Secure Tunnel",
-  "OpenAI API",
-  "Anthropic Claude",
-];
+type Decision = "pending" | "approved" | "rejected";
+type Mode = "MCP" | "API";
 
-const PROVIDERS_ROW_2 = [
-  "Diff Approvals",
-  "Applied Changes Card",
-  "Project Permissions",
-  "Aurora Dark & Light",
-  "Mico Pairing",
-];
+const CONNECTION_PATH = [
+  { Icon: Globe, title: "ChatGPT", detail: "Your existing web session", tone: "text-[#d1d5db]" },
+  { Icon: Lock, title: "Secure Tunnel", detail: "Encrypted HTTPS /mcp endpoint", tone: "text-[#a9b4fb]" },
+  { Icon: Server, title: "Local MCP", detail: "127.0.0.1:8765/mcp", tone: "text-emerald-300" },
+  { Icon: FolderGit2, title: "Your project", detail: "Stays on your disk", tone: "text-emerald-300" },
+] as const;
+
+const PERMISSIONS = [
+  { label: "Read files", state: "Allowed", on: true },
+  { label: "Edit files", state: "Needs approval", on: true },
+  { label: "Delete files", state: "Off", on: false },
+] as const;
+
+const MODE_COPY: Record<Mode, { title: string; body: string; points: string[] }> = {
+  MCP: {
+    title: "MCP mode",
+    body: "Mico routes your prompt through Local MCP and Secure Tunnel to the ChatGPT session you already use.",
+    points: ["No API key required", "Works with your ChatGPT plan", "Same approval queue"],
+  },
+  API: {
+    title: "API mode",
+    body: "Mico talks to a provider directly with your own key, with model and reasoning effort controls in the composer.",
+    points: ["Bring your own key", "Pick the model per task", "Same approval queue"],
+  },
+};
+
+function CardLabel({
+  Icon,
+  children,
+  accent = false,
+}: {
+  Icon: React.ComponentType<{ className?: string }>;
+  children: React.ReactNode;
+  accent?: boolean;
+}) {
+  return (
+    <div
+      className={`mb-4 inline-flex items-center gap-2 text-xs font-medium ${
+        accent ? "text-emerald-300" : "text-[#a4a7b0]"
+      }`}
+    >
+      <span
+        className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border ${
+          accent
+            ? "border-emerald-400/25 bg-emerald-400/[0.08]"
+            : "border-white/[0.09] bg-white/[0.04] text-[#e5e7eb]"
+        }`}
+      >
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+      {children}
+    </div>
+  );
+}
 
 export function BentoFeatures() {
-  const [mode, setMode] = useState<"MCP" | "API">("MCP");
-  const [secondApproved, setSecondApproved] = useState(false);
+  const [mode, setMode] = useState<Mode>("MCP");
+  const [decision, setDecision] = useState<Decision>("pending");
   const prefersReduced = useReducedMotion();
 
-  const fileCount = secondApproved ? 2 : 1;
-  const totalAdd = secondApproved ? 61 : 34;
-  const totalDel = secondApproved ? 20 : 14;
+  const swap = {
+    initial: prefersReduced ? (false as const) : { opacity: 0, y: 6 },
+    animate: { opacity: 1, y: 0 },
+    exit: prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 },
+    transition: { duration: 0.2, ease: motionEase },
+  };
 
   return (
-    <section className="py-16 md:py-24 border-t border-white/[0.07] bg-[#0d0e12]">
-      <div className="max-w-6xl mx-auto px-5 md:px-8">
-        <div className="max-w-2xl mb-10 md:mb-12">
-          <h2 className="text-2xl sm:text-3xl md:text-4xl font-semibold text-[#f0f0f4] tracking-[-0.025em] mb-3">
-            What MCP Code does
-          </h2>
-          <p className="text-sm sm:text-base text-[#9496a0] leading-relaxed">
-            Your repository stays on disk while ChatGPT and API models get structured,
-            approval-gated access.
-          </p>
-        </div>
+    <section
+      id="features"
+      aria-labelledby="features-heading"
+      className="relative bg-[#0d0e12] py-20 md:py-28"
+    >
+      <div className="hairline absolute inset-x-0 top-0" aria-hidden="true" />
+      <div className="mx-auto max-w-6xl px-5 md:px-8">
+        <SectionHeading
+          id="features-heading"
+          eyebrow="What it is"
+          title={
+            <>
+              AI gets context.
+              <br />
+              <span className="text-[#7d808c]">You keep the final say.</span>
+            </>
+          }
+          description="MCP Code sits between your repository and the model. It hands over structured, scoped access to the project you choose, and nothing reaches disk without your decision."
+          className="mb-12 md:mb-14"
+        />
 
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-5">
-          {/* Card 1 (wide): Interactive approval-gated writes */}
-          <motion.div
-            initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            className="md:col-span-7 rounded-2xl border border-white/[0.09] bg-[#111318] p-6 flex flex-col justify-between gap-6"
-          >
-            <div className="flex items-start justify-between gap-4">
+        <div className="grid grid-cols-1 gap-4 sm:gap-5 md:grid-cols-12">
+          {/* Approval-gated writes */}
+          <Reveal className="md:col-span-7">
+            <SpotlightCard className="flex h-full flex-col justify-between gap-7 p-6 sm:p-7">
               <div>
-                <div className="inline-flex items-center gap-2 text-xs font-medium text-emerald-400 mb-3">
-                  <ShieldCheck className="w-4 h-4" />
+                <CardLabel Icon={ShieldCheck} accent>
                   Approval-gated writes
-                </div>
-                <h3 className="text-lg sm:text-xl font-semibold text-[#f0f0f4] mb-2">
-                  Review every diff before disk changes
+                </CardLabel>
+                <h3 className="mb-2 text-xl font-semibold tracking-[-0.02em] text-[#f0f0f4] sm:text-2xl">
+                  Review every diff before it touches disk
                 </h3>
-                <p className="text-sm text-[#9496a0] leading-relaxed">
-                  Edits wait in Approvals until you accept them. Approved files appear
-                  immediately in the message&apos;s applied changes card.
+                <p className="max-w-lg text-sm leading-relaxed text-[#9a9ca6]">
+                  Proposed edits wait in Approvals. Accept or reject them file by file.
+                  Try it on the sample change below.
                 </p>
               </div>
-            </div>
 
-            <div className="rounded-xl border border-white/[0.08] bg-[#0d0e12] p-4 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#f0f0f4]">
-                  {fileCount} {fileCount === 1 ? "changed file" : "changed files"}
-                </span>
-                <span className="font-mono flex items-center gap-2">
-                  <span className="text-emerald-400">+{totalAdd}</span>
-                  <span className="text-red-400">−{totalDel}</span>
-                </span>
-              </div>
-
-              <div className="flex items-center justify-between text-xs font-mono py-2 px-3 rounded-lg bg-[#161920] border border-white/[0.06]">
-                <span className="text-[#e5e7eb] truncate">
-                  AuroraTooltip.tsx <span className="text-[#7d808c]">· ui/src/aurora</span>
-                </span>
-                <span className="shrink-0 ml-2 flex items-center gap-2">
-                  <span className="text-emerald-400">+34</span>
-                  <span className="text-red-400">−14</span>
-                </span>
-              </div>
-
-              <AnimatePresence mode="wait">
-                {secondApproved ? (
-                  <motion.div
-                    key="approved-row"
-                    initial={prefersReduced ? false : { opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex items-center justify-between text-xs font-mono py-2 px-3 rounded-lg bg-[#161920] border border-emerald-500/25"
-                  >
-                    <span className="text-[#e5e7eb] truncate">
-                      aurora.css <span className="text-[#7d808c]">· ui/src/aurora</span>
-                    </span>
-                    <span className="shrink-0 ml-2 flex items-center gap-2.5">
-                      <span className="text-emerald-400">+27</span>
-                      <span className="text-red-400">−6</span>
-                      <button
-                        type="button"
-                        onClick={() => setSecondApproved(false)}
-                        title="Reset demo"
-                        className="text-[#7d808c] hover:text-[#f0f0f4] transition-colors"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                      </button>
-                    </span>
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key="pending-row"
-                    initial={prefersReduced ? false : { opacity: 0, y: 4 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                    transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-                    className="flex items-center justify-between text-xs font-mono py-2 px-3 rounded-lg bg-[#161920]/70 border border-amber-400/20"
-                  >
-                    <span className="text-[#b4b7c2] truncate">
-                      aurora.css <span className="text-[#7d808c]">(pending)</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSecondApproved(true)}
-                      className="shrink-0 ml-2 px-2.5 py-1 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-400/30 text-emerald-300 text-[11px] font-sans font-medium transition-colors"
-                    >
-                      Approve
-                    </button>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-          </motion.div>
-
-          {/* Card 2: Marquee of connections & capabilities */}
-          <motion.div
-            initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.35, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
-            className="md:col-span-5 rounded-2xl border border-white/[0.09] bg-[#111318] p-6 flex flex-col justify-between gap-6 overflow-hidden"
-          >
-            <div>
-              <div className="inline-flex items-center gap-2 text-xs font-medium text-[#9496a0] mb-3">
-                <Cable className="w-4 h-4 text-[#f0f0f4]" />
-                Flexible connections
-              </div>
-              <h3 className="text-lg sm:text-xl font-semibold text-[#f0f0f4] mb-2">
-                Use the AI plan you already have
-              </h3>
-              <p className="text-sm text-[#9496a0] leading-relaxed">
-                Pair ChatGPT Web via Local MCP and Secure Tunnel, or use your own
-                OpenAI or Anthropic key for direct API tasks.
-              </p>
-            </div>
-
-            <div className="space-y-3">
-              <div className="space-y-2.5 overflow-hidden -mx-2 px-2 [mask-image:linear-gradient(to_right,transparent,black_8%,black_92%,transparent)]">
-                <div className="animate-marquee gap-2">
-                  {[...PROVIDERS_ROW_1, ...PROVIDERS_ROW_1].map((label, idx) => (
-                    <span
-                      key={`${label}-${idx}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#161920] border border-white/[0.12] text-[#f0f0f4] whitespace-nowrap shrink-0"
-                    >
-                      <Check className="w-3 h-3 text-emerald-400" />
-                      {label}
-                    </span>
-                  ))}
+              <div className="inset-panel overflow-hidden">
+                <div className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-4 py-2.5 text-xs">
+                  <span className="truncate font-mono text-[#d1d5db]">
+                    ui/src/aurora/<span className="text-[#f0f0f4]">AuroraTooltip.tsx</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-2 font-mono">
+                    <span className="text-emerald-400">+2</span>
+                    <span className="text-red-400">−1</span>
+                  </span>
                 </div>
+                <pre className="overflow-x-auto px-0 py-2 font-mono text-[12px] leading-6">
+                  <code className="block min-w-max">
+                    <span className="block px-4 text-[#6b6e7a]">  const placement = usePlacement(anchor);</span>
+                    <span className="block bg-red-500/[0.09] px-4 text-red-300/90">− const offset = 6;</span>
+                    <span className="block bg-emerald-500/[0.09] px-4 text-emerald-300/90">+ const offset = 10;</span>
+                    <span className="block bg-emerald-500/[0.09] px-4 text-emerald-300/90">+ const dismissDelayMs = 120;</span>
+                  </code>
+                </pre>
                 <div
-                  className="animate-marquee gap-2"
-                  style={{ animationDirection: "reverse", animationDuration: "26s" }}
+                  aria-live="polite"
+                  className="flex min-h-[52px] items-center justify-between gap-3 border-t border-white/[0.06] px-4 py-2.5"
                 >
-                  {[...PROVIDERS_ROW_2, ...PROVIDERS_ROW_2].map((label, idx) => (
-                    <span
-                      key={`${label}-${idx}`}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-[#161920] border border-white/[0.1] text-[#d1d5db] whitespace-nowrap shrink-0"
-                    >
-                      {label}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-white/[0.07] bg-[#0d0e12] px-3.5 py-2.5 flex items-center justify-between text-xs text-[#9496a0]">
-                <span>Works with ChatGPT Web or API keys</span>
-                <span className="font-medium text-emerald-400">MCP / API</span>
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Card 3: Stored on your computer */}
-          <motion.div
-            initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.35, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
-            className="md:col-span-5 rounded-2xl border border-white/[0.09] bg-[#111318] p-6 flex flex-col justify-between gap-6"
-          >
-            <div>
-              <div className="inline-flex items-center gap-2 text-xs font-medium text-[#9496a0] mb-3">
-                <HardDrive className="w-4 h-4 text-[#f0f0f4]" />
-                Local storage
-              </div>
-              <h3 className="text-lg sm:text-xl font-semibold text-[#f0f0f4] mb-2">
-                Your code stays on your disk
-              </h3>
-              <p className="text-sm text-[#9496a0] leading-relaxed">
-                Projects, read/edit/build permissions, chat history, and applied
-                change records stay in your local workspace.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.08] bg-[#0d0e12] p-4 space-y-2 text-xs font-mono">
-              <div className="flex items-center justify-between text-[#d1d5db]">
-                <span className="inline-flex items-center gap-2">
-                  <FolderGit2 className="w-3.5 h-3.5 text-emerald-400" />
-                  127.0.0.1:8765/mcp
-                </span>
-                <Lock className="w-3.5 h-3.5 text-[#7d808c]" />
-              </div>
-              <div className="text-[#7d808c]">
-                Permissions: read ✓ · edit (approval) ✓ · delete ✗
-              </div>
-            </div>
-          </motion.div>
-
-          {/* Card 4 (wide): Animated MCP / API mode switch */}
-          <motion.div
-            initial={prefersReduced ? false : { opacity: 0, y: 12 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.2 }}
-            transition={{ duration: 0.35, delay: 0.12, ease: [0.16, 1, 0.3, 1] }}
-            className="md:col-span-7 rounded-2xl border border-white/[0.09] bg-[#111318] p-6 flex flex-col justify-between gap-6"
-          >
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div>
-                <div className="inline-flex items-center gap-2 text-xs font-medium text-[#9496a0] mb-3">
-                  <ArrowLeftRight className="w-4 h-4 text-[#f0f0f4]" />
-                  Switch engines mid-project
-                </div>
-                <h3 className="text-lg sm:text-xl font-semibold text-[#f0f0f4] mb-2">
-                  Switch between MCP and API without losing context
-                </h3>
-              </div>
-
-              <div className="inline-flex items-center p-1 rounded-full bg-[#0d0e12] border border-white/[0.09] self-start shrink-0 relative">
-                {(["MCP", "API"] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setMode(item)}
-                    className={`relative px-3.5 py-1 rounded-full text-xs font-medium transition-colors z-10 ${
-                      mode === item ? "text-[#0d0e12] font-semibold" : "text-[#9496a0] hover:text-[#f0f0f4]"
-                    }`}
-                  >
-                    {mode === item && (
-                      <motion.span
-                        layoutId="bento-mode-pill"
-                        transition={
-                          prefersReduced
-                            ? { duration: 0 }
-                            : { type: "spring", stiffness: 420, damping: 32 }
-                        }
-                        className="absolute inset-0 rounded-full bg-[#f0f0f4] -z-10"
-                      />
+                  <AnimatePresence mode="wait" initial={false}>
+                    {decision === "pending" ? (
+                      <motion.div key="pending" {...swap} className="flex w-full flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
+                        <span className="inline-flex items-center gap-2 text-xs text-amber-200/90">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-300" aria-hidden="true" />
+                          Waiting for your decision
+                        </span>
+                        <span className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setDecision("rejected")}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 py-1.5 text-xs font-medium text-[#d1d5db] transition-colors hover:border-white/[0.2] hover:bg-white/[0.07]"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                            Reject
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDecision("approved")}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-xs font-semibold text-[#062014] transition-colors hover:bg-emerald-300"
+                          >
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                            Approve
+                          </button>
+                        </span>
+                      </motion.div>
+                    ) : (
+                      <motion.div key={decision} {...swap} className="flex w-full items-center justify-between gap-3">
+                        <span
+                          className={`inline-flex items-center gap-2 text-xs font-medium ${
+                            decision === "approved" ? "text-emerald-300" : "text-[#b4b7c2]"
+                          }`}
+                        >
+                          {decision === "approved" ? (
+                            <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          {decision === "approved"
+                            ? "Approved. The change is written to disk."
+                            : "Rejected. The file is untouched."}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setDecision("pending")}
+                          className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs text-[#8a8d98] transition-colors hover:bg-white/[0.05] hover:text-[#f0f0f4]"
+                        >
+                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                          Reset
+                        </button>
+                      </motion.div>
                     )}
-                    {item}
-                  </button>
+                  </AnimatePresence>
+                </div>
+              </div>
+            </SpotlightCard>
+          </Reveal>
+
+          {/* Connection path */}
+          <Reveal delay={0.06} className="md:col-span-5">
+            <SpotlightCard className="flex h-full flex-col justify-between gap-7 p-6 sm:p-7">
+              <div>
+                <CardLabel Icon={Cable}>Local MCP and Secure Tunnel</CardLabel>
+                <h3 className="mb-2 text-xl font-semibold tracking-[-0.02em] text-[#f0f0f4]">
+                  One visible path to your project
+                </h3>
+                <p className="text-sm leading-relaxed text-[#9a9ca6]">
+                  ChatGPT reaches your workspace through an encrypted tunnel to a server
+                  bound to localhost. You can see and stop every hop.
+                </p>
+              </div>
+
+              <ol className="relative space-y-2">
+                <svg
+                  aria-hidden="true"
+                  className="absolute left-[19px] top-5 h-[calc(100%-40px)] w-px overflow-visible"
+                  preserveAspectRatio="none"
+                >
+                  <line
+                    x1="0"
+                    y1="0"
+                    x2="0"
+                    y2="100%"
+                    stroke="rgba(110, 231, 183, 0.45)"
+                    strokeWidth="1"
+                    className="dash-travel"
+                  />
+                </svg>
+                {CONNECTION_PATH.map(({ Icon, title, detail, tone }) => (
+                  <li key={title} className="relative flex items-center gap-3">
+                    <span className="relative z-10 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-white/[0.1] bg-[#0a0b0e]">
+                      <Icon className={`h-4 w-4 ${tone}`} aria-hidden="true" />
+                    </span>
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3.5 py-2 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
+                      <span className="whitespace-nowrap text-[13px] font-medium text-[#f0f0f4]">{title}</span>
+                      <span className="font-mono text-[11px] text-[#7d808c] sm:truncate">{detail}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </SpotlightCard>
+          </Reveal>
+
+          {/* Local-first */}
+          <Reveal delay={0.04} className="md:col-span-5">
+            <SpotlightCard className="flex h-full flex-col justify-between gap-7 p-6 sm:p-7">
+              <div>
+                <CardLabel Icon={HardDrive}>Local-first</CardLabel>
+                <h3 className="mb-2 text-xl font-semibold tracking-[-0.02em] text-[#f0f0f4]">
+                  Your code stays on your disk
+                </h3>
+                <p className="text-sm leading-relaxed text-[#9a9ca6]">
+                  Projects, permissions, chat history and the record of applied changes
+                  live in your local workspace. Access is set per project.
+                </p>
+              </div>
+
+              <div className="inset-panel divide-y divide-white/[0.06]">
+                <div className="flex items-center gap-2 px-4 py-2.5 font-mono text-[11px] text-[#8a8d98]">
+                  <FolderGit2 className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+                  D:\Projects\sample-workspace
+                </div>
+                {PERMISSIONS.map((item) => (
+                  <div key={item.label} className="flex items-center justify-between px-4 py-2.5 text-xs">
+                    <span className="text-[#d1d5db]">{item.label}</span>
+                    <span
+                      className={`inline-flex items-center gap-1.5 font-medium ${
+                        item.on ? "text-emerald-300" : "text-[#7d808c]"
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 rounded-full ${item.on ? "bg-emerald-400" : "bg-[#55586a]"}`}
+                      />
+                      {item.state}
+                    </span>
+                  </div>
                 ))}
               </div>
-            </div>
+            </SpotlightCard>
+          </Reveal>
 
-            <div className="rounded-xl border border-white/[0.08] bg-[#0d0e12] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={mode}
-                  initial={prefersReduced ? false : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                  className="text-xs sm:text-sm text-[#b4b7c2]"
+          {/* MCP / API switch */}
+          <Reveal delay={0.1} className="md:col-span-7">
+            <SpotlightCard className="flex h-full flex-col justify-between gap-7 p-6 sm:p-7">
+              <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
+                <div>
+                  <CardLabel Icon={ArrowLeftRight}>Two ways to run a task</CardLabel>
+                  <h3 className="mb-2 text-xl font-semibold tracking-[-0.02em] text-[#f0f0f4]">
+                    Switch between MCP and API in the same project
+                  </h3>
+                  <p className="max-w-md text-sm leading-relaxed text-[#9a9ca6]">
+                    Use the ChatGPT plan you already have, or your own provider key.
+                    The project, history and approvals stay the same.
+                  </p>
+                </div>
+
+                <div
+                  role="group"
+                  aria-label="Connection mode"
+                  className="relative inline-flex shrink-0 items-center self-start rounded-full border border-white/[0.09] bg-[#0a0b0e] p-1"
                 >
-                  {mode === "MCP" ? (
-                    <>
-                      <span className="font-semibold text-[#f0f0f4]">MCP mode:</span>{" "}
-                      Routes prompts from Mico through Local MCP and Secure Tunnel to
-                      your paired ChatGPT Web session.
-                    </>
-                  ) : (
-                    <>
-                      <span className="font-semibold text-[#f0f0f4]">API mode:</span>{" "}
-                      Uses your configured OpenAI or Anthropic key with model and
-                      reasoning effort controls directly in Mico.
-                    </>
-                  )}
-                </motion.div>
-              </AnimatePresence>
+                  {(["MCP", "API"] as const).map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      aria-pressed={mode === item}
+                      onClick={() => setMode(item)}
+                      className={`relative z-10 rounded-full px-4 py-1.5 text-xs font-medium transition-colors ${
+                        mode === item ? "font-semibold text-[#0d0e12]" : "text-[#9496a0] hover:text-[#f0f0f4]"
+                      }`}
+                    >
+                      {mode === item && (
+                        <motion.span
+                          layoutId="bento-mode-pill"
+                          transition={
+                            prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 32 }
+                          }
+                          className="absolute inset-0 -z-10 rounded-full bg-[#f0f0f4]"
+                        />
+                      )}
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-              <Link
-                href="/guides/connect-chatgpt/"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#f0f0f4] hover:text-white shrink-0"
-              >
-                Setup guide
-                <ArrowRight className="w-3.5 h-3.5 text-[#9496a0]" />
-              </Link>
-            </div>
-          </motion.div>
+              <div className="inset-panel p-4 sm:p-5" aria-live="polite">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div key={mode} {...swap}>
+                    <p className="text-sm leading-relaxed text-[#b4b7c2]">
+                      <span className="font-semibold text-[#f0f0f4]">{MODE_COPY[mode].title}.</span>{" "}
+                      {MODE_COPY[mode].body}
+                    </p>
+                    <ul className="mt-4 flex flex-wrap gap-2">
+                      {MODE_COPY[mode].points.map((point) => (
+                        <li
+                          key={point}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[11px] text-[#c5c7ce]"
+                        >
+                          <Check className="h-3 w-3 text-emerald-400" aria-hidden="true" />
+                          {point}
+                        </li>
+                      ))}
+                    </ul>
+                  </motion.div>
+                </AnimatePresence>
+                <Link
+                  href={mode === "MCP" ? "/guides/connect-chatgpt/" : "/guides/api-mode-providers/"}
+                  className="group mt-5 inline-flex items-center gap-1.5 text-xs font-medium text-[#f0f0f4]"
+                >
+                  {mode === "MCP" ? "Connect to ChatGPT guide" : "API mode guide"}
+                  <ArrowRight
+                    className="h-3.5 w-3.5 text-[#9496a0] transition-transform group-hover:translate-x-0.5"
+                    aria-hidden="true"
+                  />
+                </Link>
+              </div>
+            </SpotlightCard>
+          </Reveal>
         </div>
       </div>
     </section>

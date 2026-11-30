@@ -1,0 +1,58 @@
+name: Website CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "website/**"
+      - ".github/workflows/website-ci.yml"
+  pull_request:
+    paths:
+      - "website/**"
+      - ".github/workflows/website-ci.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: website-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  website-quality:
+    name: Lint, typecheck, test, and build website
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          # The tests import TypeScript sources directly, which needs Node 22.18+.
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+
+      - name: Install dependencies
+        working-directory: website
+        run: npm ci
+
+      - name: Lint website
+        working-directory: website
+        run: npm run lint
+
+      - name: Typecheck website
+        working-directory: website
+        run: npx tsc --noEmit
+
+      - name: Run website tests
+        working-directory: website
+        run: npm test
+
+      - name: Build static website
+        working-directory: website
+        env:
+          NEXT_PUBLIC_BASE_PATH: /MCPCode
+          NEXT_PUBLIC_SITE_URL: https://axz-o.github.io/MCPCode
+          NEXT_PUBLIC_GITHUB_REPO: ${{ github.repository }}
+        run: npm run build

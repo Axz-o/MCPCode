@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
-import { Navbar } from "@/components/Navbar";
-import { Footer } from "@/components/Footer";
 import { AdminDashboard } from "@/components/AdminDashboard";
+import { getAllGuides, getAllNews } from "@/lib/content";
+import { CHANGELOG_ENTRIES } from "@/lib/changelog";
 
 export const metadata: Metadata = {
   title: "Admin",
@@ -12,13 +12,19 @@ export const metadata: Metadata = {
 };
 
 export default function AdminPage() {
+  // Read at build time: this is exactly what the deployed site publishes.
+  const content = {
+    news: getAllNews(),
+    guides: getAllGuides(),
+    changelog: CHANGELOG_ENTRIES,
+  };
+
   return (
-    <div className="min-h-screen bg-[#0d0e12] text-[#f0f0f4] flex flex-col">
-      <Navbar />
-      <main className="flex-1 pt-24 pb-20">
-        <AdminDashboard />
-      </main>
-      <Footer />
+    <div className="min-h-screen bg-[#0b0c10] text-[#f0f0f4]">
+      <a href="#admin-main" className="skip-link">
+        Przejdź do treści
+      </a>
+      <AdminDashboard content={content} />
     </div>
   );
 }

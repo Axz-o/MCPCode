@@ -8,86 +8,186 @@ import {
   isAllowedInstallerUrl,
   type AllowedReleaseRepo,
 } from "./site";
+import {
+  parseReleases,
+  pickLinuxRelease,
+  pickWindowsRelease,
+  type ReleaseEntry,
+} from "./githubReleases";
 
-interface GitHubAsset { name: string; browser_download_url: string; size: number }
-interface GitHubRelease { tag_name: string; html_url: string; draft: boolean; prerelease: boolean; assets: GitHubAsset[]; published_at: string | null }
-export interface ReleaseInfo { downloadUrl: string; releaseUrl: string; tag: string | null; filename: string | null; sizeBytes: number | null; stars: number | null; isDirectAsset: boolean; accessRestricted: boolean; checked: boolean }
+export { formatBytes } from "./githubReleases";
 
-const CACHE_KEY = "mcpcode_gh_release_v4";
-const FALLBACK: ReleaseInfo = { downloadUrl: SITE_CONFIG.releasesUrl, releaseUrl: SITE_CONFIG.releasesUrl, tag: null, filename: null, sizeBytes: null, stars: null, isDirectAsset: false, accessRestricted: false, checked: false };
+export interface LinuxReleaseInfo {
+  tag: string;
+  releaseUrl: string;
+  isPrerelease: boolean;
+  debUrl: string | null;
+  debSizeBytes: number | null;
+  appImageUrl: string | null;
+  appImageSizeBytes: number | null;
+}
+
+export interface ReleaseInfo {
+  /** Windows installer URL, or the releases page when none was confirmed. */
+  downloadUrl: string;
+  releaseUrl: string;
+  tag: string | null;
+  filename: string | null;
+  sizeBytes: number | null;
+  publishedAt: string | null;
+  stars: number | null;
+  isDirectAsset: boolean;
+  accessRestricted: boolean;
+  /** GitHub refused the request because of the anonymous API rate limit. */
+  rateLimited: boolean;
+  checked: boolean;
+  /** Newest release that ships a Linux package, confirmed by the API. */
+  linux: LinuxReleaseInfo | null;
+  /** Published releases, newest first. Empty when the API was unreachable. */
+  releases: ReleaseEntry[];
+}
+
+const CACHE_KEY = "mcpcode_gh_release_v5";
+const CACHE_TTL_MS = 5 * 60_000;
+const REQUEST_TIMEOUT_MS = 8_000;
+
+const FALLBACK: ReleaseInfo = {
+  downloadUrl: SITE_CONFIG.releasesUrl,
+  releaseUrl: SITE_CONFIG.releasesUrl,
+  tag: null,
+  filename: null,
+  sizeBytes: null,
+  publishedAt: null,
+  stars: null,
+  isDirectAsset: false,
+  accessRestricted: false,
+  rateLimited: false,
+  checked: false,
+  linux: null,
+  releases: [],
+};
+
 let activeRequest: Promise<ReleaseInfo> | null = null;
 let lastResult: { at: number; data: ReleaseInfo } | null = null;
 
-function isRelease(value: unknown): value is GitHubRelease {
-  if (!value || typeof value !== "object") return false;
-  const item = value as Partial<GitHubRelease>;
-  return typeof item.tag_name === "string" && typeof item.html_url === "string" && Array.isArray(item.assets) && !item.draft;
+async function fetchJson(url: string): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await fetch(url, {
+      headers: { Accept: "application/vnd.github+json" },
+      cache: "no-store",
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
-function installer(assets: GitHubAsset[]): GitHubAsset | null {
-  const valid = assets.filter(
-    (asset) => typeof asset.name === "string" && isAllowedInstallerUrl(asset.browser_download_url)
+function isRateLimited(response: Response): boolean {
+  return (
+    response.status === 429 ||
+    (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")
   );
-  return valid.find(asset => /(?:setup|installer)[^/]*\.exe$/i.test(asset.name)) ?? valid.find(asset => /\.msi$/i.test(asset.name)) ?? null;
 }
 
-function chooseRelease(value: unknown): GitHubRelease | null {
-  if (!Array.isArray(value)) return null;
-  const candidates = value.filter(isRelease).filter(release => installer(release.assets));
-  candidates.sort((a, b) => (Date.parse(b.published_at ?? "") || 0) - (Date.parse(a.published_at ?? "") || 0));
-  return candidates[0] ?? null;
-}
-
-export function formatBytes(bytes: number | null): string | null {
-  return bytes && bytes > 0 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : null;
-}
-
-async function fetchRepoRelease(repo: AllowedReleaseRepo): Promise<{ info: ReleaseInfo | null; restricted: boolean }> {
+async function fetchRepoRelease(
+  repo: AllowedReleaseRepo
+): Promise<{ info: ReleaseInfo | null; restricted: boolean; rateLimited: boolean }> {
   const api = `https://api.github.com/repos/${repo}`;
   const [releaseResponse, repoResponse] = await Promise.all([
-    fetch(`${api}/releases?per_page=30`, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" }),
-    fetch(api, { headers: { Accept: "application/vnd.github+json" }, cache: "no-store" }),
+    fetchJson(`${api}/releases?per_page=30`),
+    fetchJson(api),
   ]);
 
   if (!releaseResponse.ok && !repoResponse.ok) {
     return {
       info: null,
       restricted: releaseResponse.status === 404 && repoResponse.status === 404,
+      rateLimited: isRateLimited(releaseResponse) || isRateLimited(repoResponse),
     };
   }
 
-  const release = releaseResponse.ok ? chooseRelease(await releaseResponse.json()) : null;
-  const asset = release ? installer(release.assets) : null;
-  const repoJson = repoResponse.ok ? (await repoResponse.json()) as { stargazers_count?: number } : null;
+  const releases = releaseResponse.ok
+    ? parseReleases(await releaseResponse.json(), isAllowedInstallerUrl)
+    : [];
+  const windows = pickWindowsRelease(releases);
+  const linux = pickLinuxRelease(releases);
+  const repoJson = repoResponse.ok
+    ? ((await repoResponse.json()) as { stargazers_count?: number })
+    : null;
   const fallbackRepoUrl = `https://github.com/${repo}/releases`;
 
   return {
     restricted: false,
+    rateLimited: !releaseResponse.ok && isRateLimited(releaseResponse),
     info: {
-      downloadUrl: asset?.browser_download_url ?? fallbackRepoUrl,
-      releaseUrl: release?.html_url ?? fallbackRepoUrl,
-      tag: release?.tag_name ?? null,
-      filename: asset?.name ?? null,
-      sizeBytes: typeof asset?.size === "number" ? asset.size : null,
+      downloadUrl: windows?.asset.url ?? fallbackRepoUrl,
+      releaseUrl: windows?.release.url ?? fallbackRepoUrl,
+      tag: windows?.release.tag ?? null,
+      filename: windows?.asset.name ?? null,
+      sizeBytes: windows?.asset.sizeBytes ?? null,
+      publishedAt: windows?.release.publishedAt ?? null,
       stars: typeof repoJson?.stargazers_count === "number" ? repoJson.stargazers_count : null,
-      isDirectAsset: Boolean(asset),
+      isDirectAsset: Boolean(windows),
       accessRestricted: false,
+      rateLimited: !releaseResponse.ok && isRateLimited(releaseResponse),
       checked: true,
+      linux: linux
+        ? {
+            tag: linux.release.tag,
+            releaseUrl: linux.release.url,
+            isPrerelease: linux.release.channel === "prerelease",
+            debUrl: linux.deb?.url ?? null,
+            debSizeBytes: linux.deb?.sizeBytes ?? null,
+            appImageUrl: linux.appImage?.url ?? null,
+            appImageSizeBytes: linux.appImage?.sizeBytes ?? null,
+          }
+        : null,
+      releases,
     },
   };
 }
 
+/** Cached data is re-validated: every download URL must still pass the allow-list. */
+function readCache(): { at: number; data: ReleaseInfo } | null {
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) ?? "null") as
+      | { at: number; data: ReleaseInfo }
+      | null;
+    if (!cached?.data?.isDirectAsset) return null;
+    if (Date.now() - cached.at >= CACHE_TTL_MS) return null;
+    if (!isAllowedInstallerUrl(cached.data.downloadUrl)) return null;
+
+    const linux = cached.data.linux;
+    const safeLinux =
+      linux &&
+      (linux.debUrl === null || isAllowedInstallerUrl(linux.debUrl)) &&
+      (linux.appImageUrl === null || isAllowedInstallerUrl(linux.appImageUrl))
+        ? linux
+        : null;
+    const releases = Array.isArray(cached.data.releases)
+      ? cached.data.releases.map((release) => ({
+          ...release,
+          assets: (release.assets ?? []).filter((asset) => isAllowedInstallerUrl(asset.url)),
+        }))
+      : [];
+
+    return { at: cached.at, data: { ...FALLBACK, ...cached.data, linux: safeLinux, releases } };
+  } catch {
+    return null; /* Storage is optional. */
+  }
+}
+
 async function loadRelease(): Promise<ReleaseInfo> {
-  if (lastResult && Date.now() - lastResult.at < 5 * 60_000) return lastResult.data;
+  if (lastResult && Date.now() - lastResult.at < CACHE_TTL_MS) return lastResult.data;
   if (activeRequest) return activeRequest;
   activeRequest = (async () => {
-    try {
-      const cached = JSON.parse(sessionStorage.getItem(CACHE_KEY) ?? "null") as { at: number; data: ReleaseInfo } | null;
-      if (cached?.data?.isDirectAsset && isAllowedInstallerUrl(cached.data.downloadUrl) && Date.now() - cached.at < 5 * 60_000) {
-        lastResult = cached;
-        return cached.data;
-      }
-    } catch { /* Storage is optional. */ }
+    const cached = readCache();
+    if (cached) {
+      lastResult = cached;
+      return cached.data;
+    }
 
     const candidateRepos: AllowedReleaseRepo[] = [
       RELEASE_REPO,
@@ -96,10 +196,12 @@ async function loadRelease(): Promise<ReleaseInfo> {
 
     let next: ReleaseInfo = { ...FALLBACK, checked: true };
     let restricted = false;
+    let rateLimited = false;
 
     for (const repo of candidateRepos) {
       try {
         const result = await fetchRepoRelease(repo);
+        rateLimited = rateLimited || result.rateLimited;
         if (result.info) {
           next = result.info;
           if (result.info.isDirectAsset) break;
@@ -107,16 +209,20 @@ async function loadRelease(): Promise<ReleaseInfo> {
           restricted = true;
         }
       } catch {
-        /* Try next configured repository or keep releases-page fallback. */
+        /* Network error or timeout: try the next repository or keep the fallback. */
       }
     }
 
-    if (!next.isDirectAsset && restricted) {
-      next = { ...next, accessRestricted: true };
+    if (!next.isDirectAsset) {
+      next = { ...next, accessRestricted: restricted && !rateLimited, rateLimited };
     }
 
     if (next.isDirectAsset) {
-      try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), data: next })); } catch { /* Storage is optional. */ }
+      try {
+        sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), data: next }));
+      } catch {
+        /* Storage is optional. */
+      }
     }
     lastResult = { at: Date.now(), data: next };
     return next;
@@ -132,8 +238,12 @@ export function useGitHubRelease(): ReleaseInfo {
   const [info, setInfo] = useState<ReleaseInfo>(FALLBACK);
   useEffect(() => {
     let cancelled = false;
-    void loadRelease().then(result => { if (!cancelled) setInfo(result); });
-    return () => { cancelled = true; };
+    void loadRelease().then((result) => {
+      if (!cancelled) setInfo(result);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
   return info;
 }

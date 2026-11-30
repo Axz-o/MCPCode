@@ -1,6 +1,6 @@
 "use client"
 
-import React, { useEffect, useState } from "react"
+import React, { useSyncExternalStore } from "react"
 import { BotAvatar, type BotAvatarState } from "bot-avatars"
 
 interface Props {
@@ -10,17 +10,24 @@ interface Props {
   label?: string
 }
 
+const subscribe = () => () => {}
+
+/** False during server render and hydration, true afterwards in the browser. */
+function useIsClient(): boolean {
+  return useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false
+  )
+}
+
 export function MicoMascot({
   state = "default",
   size = 64,
   className = "",
   label = "Mico, your AI companion",
 }: Props) {
-  const [mounted, setMounted] = useState(false)
-
-  useEffect(() => {
-    setMounted(true)
-  }, [])
+  const mounted = useIsClient()
 
   if (!mounted) {
     return (

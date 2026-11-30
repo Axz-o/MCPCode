@@ -40,10 +40,28 @@ Release downloads and links are configured in a single place: `src/lib/site.ts`.
 
 Set `NEXT_PUBLIC_GITHUB_REPO` (optional) when building in CI to prefer the active repository slug (`${{ github.repository }}`).
 
-## Adding guides or news
+## Adding guides, news or changelog entries
 
 - **Guides**: add a `.md` file in `content/guides/`
 - **News**: add a `.md` file in `content/news/`
+- **Changelog**: add an entry at the top of `src/lib/changelog.ts`
+
+The site is a static export, so content is published by a commit to `main` followed by the Pages deploy.
+
+## Admin console sections
+
+After sign-in, `/admin/` has four sections (kept in the `?section=` query parameter):
+
+- **Przegląd**: key numbers, a "needs attention" list, and what visitors currently see
+- **Pobrania**: daily download statistics from Supabase snapshots
+- **Wydania**: live releases from the public GitHub API, with changelog/news coverage per version
+- **Treści**: news, guides and changelog as built into the site, with edit-on-GitHub links and a form that opens a prefilled news draft on GitHub
+
+The console never writes to the repository and uses no GitHub token; drafts are not visible in it.
+
+## CI
+
+`.github/workflows/website-ci.yml` runs lint, typecheck, tests and a static build on pull requests and pushes that touch `website/`. The tests import TypeScript sources directly, so they need Node 22.18 or newer (the workflows use Node 24).
 
 Screenshots used by guides live in `public/screenshots/`.
 

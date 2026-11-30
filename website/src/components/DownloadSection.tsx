@@ -3,10 +3,12 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ArrowRight, Check, BookOpen, Star, Download, ExternalLink } from "lucide-react";
-import { SITE_CONFIG, withBasePath } from "@/lib/site";
-import { useGitHubRelease } from "@/lib/useGitHubRelease";
+import { ArrowRight, ArrowUpRight, Check, BookOpen, Download, FileText } from "lucide-react";
+import { SITE_CONFIG } from "@/lib/site";
+import { motionEase } from "@/lib/motion";
+import { formatBytes, useGitHubRelease, type ReleaseInfo } from "@/lib/useGitHubRelease";
 import { DownloadButton } from "./DownloadButton";
+import { Reveal, SectionHeading } from "./ui/primitives";
 
 type PlatformId = "windows" | "chromeos" | "macos";
 
@@ -40,106 +42,138 @@ interface PlatformConfig {
   osRequirement: string;
   available: boolean;
   statusLabel: string;
-  accentGradient: string;
-  iconBg: string;
+  glow: string;
   Icon: React.ComponentType<{ className?: string }>;
   highlights: string[];
-  unavailableNote?: string;
+  guideHref: string;
+  guideLabel: string;
 }
 
 const PLATFORMS: PlatformConfig[] = [
   {
     id: "windows",
     name: "Windows",
-    osRequirement: "Windows 11 (64-bit)",
+    osRequirement: "Windows 11, 64-bit",
     available: true,
-    statusLabel: "Available",
-    accentGradient:
-      "radial-gradient(circle at 15% 15%, rgba(96, 165, 250, 0.14), transparent 58%)",
-    iconBg: "bg-sky-500/15 border-sky-400/30 text-sky-300",
+    statusLabel: "Stable",
+    glow: "rgba(96, 165, 250, 0.16)",
     Icon: WindowsLogo,
     highlights: [
-      "Tauri desktop app with native Aurora UI",
+      "Desktop app with the Aurora interface",
       "Bundled Local MCP server on port 8765",
-      "Secure Tunnel diagnostics & ChatGPT pairing",
-      "Approval-gated diff review before disk write",
+      "Secure Tunnel diagnostics and ChatGPT pairing",
+      "Signed updates verified inside the app",
     ],
+    guideHref: "/guides/connect-chatgpt/",
+    guideLabel: "Setup guide",
   },
   {
     id: "chromeos",
     name: "Chromebook",
-    osRequirement: "ChromeOS Linux · Intel/AMD x64",
+    osRequirement: "ChromeOS Linux, Intel or AMD x64",
     available: true,
     statusLabel: "Public beta",
-    accentGradient:
-      "radial-gradient(circle at 15% 15%, rgba(52, 211, 153, 0.13), transparent 58%)",
-    iconBg: "bg-emerald-500/15 border-emerald-400/30 text-emerald-300",
+    glow: "rgba(52, 211, 153, 0.14)",
     Icon: LinuxLogo,
     highlights: [
       "Native .deb package for ChromeOS Linux",
       "AppImage included as an alternative",
-      "Local MCP, Secure Tunnel, and Approvals",
-      "Beta build for Intel/AMD Chromebooks",
+      "Local MCP, Secure Tunnel and Approvals",
+      "Beta build, feedback welcome on GitHub",
     ],
+    guideHref: "/guides/install-on-chromebook/",
+    guideLabel: "Chromebook install guide",
   },
   {
     id: "macos",
     name: "macOS",
-    osRequirement: "Apple Silicon & Intel (macOS 13+)",
+    osRequirement: "No build has been published",
     available: false,
-    statusLabel: "Unavailable",
-    accentGradient:
-      "radial-gradient(circle at 15% 15%, rgba(167, 139, 250, 0.1), transparent 58%)",
-    iconBg: "bg-white/[0.04] border-white/[0.09] text-[#9496a0]",
+    statusLabel: "Not available",
+    glow: "rgba(167, 139, 250, 0.08)",
     Icon: AppleLogo,
-    highlights: [
-      "Universal .dmg for Apple Silicon and Intel",
-      "Keychain integration for API & tunnel keys",
-      "Local MCP and Approvals support",
-    ],
-    unavailableNote: "macOS builds are not available yet.",
+    highlights: [],
+    guideHref: "/guides/connect-chatgpt/",
+    guideLabel: "Setup guide",
   },
 ];
+
+function formatDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return new Intl.DateTimeFormat("en", { dateStyle: "medium" }).format(parsed);
+}
+
+function windowsMeta(release: ReleaseInfo): string {
+  if (release.isDirectAsset) {
+    return [release.tag, release.filename, formatBytes(release.sizeBytes), formatDate(release.publishedAt)]
+      .filter(Boolean)
+      .join(" · ");
+  }
+  if (!release.checked) return "Checking the current Windows installer on GitHub…";
+  if (release.rateLimited) return "GitHub is rate limiting requests right now. The releases page has every installer.";
+  if (release.accessRestricted) return "Installers are in a private repository. GitHub access is required.";
+  return "The installer could not be confirmed automatically. The releases page has every build.";
+}
 
 export function DownloadSection() {
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformId>("windows");
   const prefersReduced = useReducedMotion();
   const release = useGitHubRelease();
 
-  const activePlatform =
-    PLATFORMS.find((p) => p.id === selectedPlatform) ?? PLATFORMS[0];
-  const ActiveIcon = activePlatform.Icon;
+  const platform = PLATFORMS.find((p) => p.id === selectedPlatform) ?? PLATFORMS[0];
+  const PlatformIcon = platform.Icon;
+
+  // Linux packages come from the API when reachable, else from the pinned config.
+  const linuxTag = release.linux?.tag ?? SITE_CONFIG.chromeOsBetaTag;
+  const debUrl = release.linux ? release.linux.debUrl : SITE_CONFIG.chromeOsDebUrl;
+  const appImageUrl = release.linux ? release.linux.appImageUrl : SITE_CONFIG.chromeOsAppImageUrl;
+  const linuxReleaseUrl = release.linux?.releaseUrl ?? SITE_CONFIG.chromeOsReleaseUrl;
+  const debSize = formatBytes(release.linux?.debSizeBytes);
+
+  const statusTag =
+    release.tag ?? (release.checked ? SITE_CONFIG.releaseTag : "Checking releases…");
+  const statusLive = platform.available && (platform.id === "chromeos" || release.isDirectAsset);
 
   return (
     <section
       id="download"
-      className="py-20 md:py-24 border-t border-white/[0.07] bg-[#0d0e12]"
+      aria-labelledby="download-heading"
+      className="grain relative scroll-mt-20 overflow-hidden bg-[#0d0e12] py-20 md:py-28"
     >
-      <div className="max-w-5xl mx-auto px-5 md:px-8">
-        {/* Clean centered header + animated OS switcher */}
-        <div className="flex flex-col items-center text-center max-w-xl mx-auto mb-10">
-          <img
-            src={withBasePath("/app-icon.png")}
-            alt="MCP Code"
-            width={56}
-            height={56}
-            className="w-14 h-14 rounded-2xl object-cover shadow-[0_12px_30px_rgba(0,0,0,0.55)] mb-4"
-          />
+      <div className="hairline absolute inset-x-0 top-0" aria-hidden="true" />
+      <div
+        aria-hidden="true"
+        className="ambient left-1/2 top-24 h-[380px] w-[720px] -translate-x-1/2"
+        style={{ background: "rgba(139, 156, 249, 0.1)" }}
+      />
 
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-white/[0.1] bg-white/[0.03] text-xs text-[#d1d5db] mb-4">
-              <span className={`w-1.5 h-1.5 rounded-full ${release.isDirectAsset ? "bg-emerald-400" : "bg-[#8b8e98]"}`} />
-            <span>{release.tag ?? (release.accessRestricted ? "GitHub access required" : release.checked ? SITE_CONFIG.releaseTag : "Checking releases…")}</span>
-          </div>
+      <div className="relative z-10 mx-auto max-w-5xl px-5 md:px-8">
+        <SectionHeading
+          id="download-heading"
+          align="center"
+          eyebrow="Get started"
+          title="Download MCP Code"
+          description="Install the app, pick a project folder, and pair it with ChatGPT. The setup guide walks through it in a few minutes."
+          className="mb-9"
+        />
 
-          <h2 className="text-3xl sm:text-4xl font-semibold text-[#f0f0f4] tracking-[-0.028em] mb-3">
-            Download MCP Code
-          </h2>
-          <p className="text-sm sm:text-base text-[#9496a0] mb-7">
-            Run Mico locally on your machine with approval-gated file edits.
-          </p>
+        <Reveal className="mb-8 flex flex-col items-center gap-4">
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.03] px-3 py-1 font-mono text-[11px] text-[#d1d5db]">
+            {release.isDirectAsset ? (
+              <span className="live-dot" aria-hidden="true" />
+            ) : (
+              <span className="h-1.5 w-1.5 rounded-full bg-[#8b8e98]" aria-hidden="true" />
+            )}
+            Latest release {statusTag}
+          </span>
 
-          {/* Animated OS switcher pill */}
-          <div className="inline-flex items-center p-1 rounded-full bg-[#111318] border border-white/[0.09]">
+          <div
+            role="group"
+            aria-label="Operating system"
+            className="inline-flex items-center rounded-full border border-white/[0.09] bg-[#0a0b0e] p-1"
+          >
             {PLATFORMS.map((p) => {
               const Icon = p.Icon;
               const isSelected = selectedPlatform === p.id;
@@ -147,194 +181,214 @@ export function DownloadSection() {
                 <button
                   key={p.id}
                   type="button"
+                  aria-pressed={isSelected}
                   onClick={() => setSelectedPlatform(p.id)}
-                  className={`relative inline-flex items-center gap-2 px-4 sm:px-5 py-2 rounded-full text-xs sm:text-sm font-medium transition-colors z-10 cursor-pointer ${
-                    isSelected
-                      ? "text-[#0d0e12] font-semibold"
-                      : "text-[#9496a0] hover:text-[#f0f0f4]"
+                  className={`relative z-10 inline-flex items-center gap-2 rounded-full px-3.5 py-2 text-xs font-medium transition-colors sm:px-5 sm:text-sm ${
+                    isSelected ? "font-semibold text-[#0d0e12]" : "text-[#9496a0] hover:text-[#f0f0f4]"
                   }`}
                 >
                   {isSelected && (
                     <motion.span
                       layoutId="download-os-pill"
                       transition={
-                        prefersReduced
-                          ? { duration: 0 }
-                          : { type: "spring", stiffness: 420, damping: 32 }
+                        prefersReduced ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 32 }
                       }
-                      className="absolute inset-0 rounded-full bg-[#f0f0f4] -z-10"
+                      className="absolute inset-0 -z-10 rounded-full bg-[#f0f0f4]"
                     />
                   )}
-                  <Icon className="w-4 h-4" />
+                  <Icon className="h-4 w-4" />
                   <span>{p.name}</span>
                 </button>
               );
             })}
           </div>
-        </div>
+        </Reveal>
 
-        {/* Single clean animated platform card */}
-        <div className="rounded-2xl border border-white/[0.1] bg-[#111318] overflow-hidden shadow-[0_24px_70px_rgba(0,0,0,0.55)]">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activePlatform.id}
-              initial={prefersReduced ? false : { opacity: 0, y: 8 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
-              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="grid grid-cols-1 md:grid-cols-12"
-            >
-              {/* Left: OS identity + actions */}
-              <div
-                className="md:col-span-7 p-6 sm:p-8 flex flex-col justify-between gap-7 border-b md:border-b-0 md:border-r border-white/[0.07]"
-                style={{ backgroundImage: activePlatform.accentGradient }}
-              >
-                <div className="flex items-center gap-4">
-                  <div
-                    className={`w-12 h-12 rounded-xl border flex items-center justify-center shrink-0 ${activePlatform.iconBg}`}
-                  >
-                    <ActiveIcon className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2.5 mb-1">
-                      <h3 className="text-xl font-semibold text-[#f0f0f4]">
-                        {activePlatform.name}
-                      </h3>
-                      <span
-                        className={`px-2.5 py-0.5 rounded-full text-[11px] font-medium border ${
-                          activePlatform.available && (activePlatform.id === "chromeos" || release.isDirectAsset)
-                            ? "bg-emerald-500/15 border-emerald-400/25 text-emerald-300"
-                            : "bg-white/[0.05] border-white/[0.1] text-[#9496a0]"
-                        }`}
-                      >
-                          {activePlatform.id === "windows" && !release.isDirectAsset ? (release.accessRestricted ? "0.1 Alpha" : release.checked ? "Check releases" : "Checking…") : activePlatform.statusLabel}
-                      </span>
-                    </div>
-                    <p className="text-xs sm:text-sm text-[#9496a0]">
-                      {activePlatform.osRequirement}
-                    </p>
-                  </div>
-                </div>
-
-                {activePlatform.available ? (
-                  <div className="space-y-3">
-                    <p className="text-xs text-[#b4b7c2]">
-                      {activePlatform.id === "chromeos"
-                        ? `${SITE_CONFIG.chromeOsBetaTag} · .deb recommended · public prerelease`
-                        : release.isDirectAsset
-                        ? `${release.tag} · ${release.filename}${release.sizeBytes ? ` · ${(release.sizeBytes / 1048576).toFixed(1)} MB` : ""}`
-                        : !release.checked
-                          ? "Checking the current Windows installer on GitHub…"
-                          : release.accessRestricted
-                          ? "Installers are in a private repository. GitHub access is required to view or download them."
-                          : "No public Windows installer was confirmed. Check GitHub Releases for availability."}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-3">
-                    {activePlatform.id === "chromeos" ? (
-                      <>
-                        <a
-                          href={SITE_CONFIG.chromeOsDebUrl}
-                          className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f0f0f4] px-6 py-3 text-sm font-semibold text-[#0d0e12] shadow-[0_0_24px_rgba(255,255,255,0.14)] transition-colors hover:bg-white"
-                        >
-                          <Download className="h-4 w-4" />
-                          Download .deb
-                        </a>
-                        <a
-                          href={SITE_CONFIG.chromeOsAppImageUrl}
-                          className="inline-flex items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-3 text-sm font-medium text-[#f0f0f4] transition-colors hover:bg-white/[0.07]"
-                        >
-                          AppImage
-                          <ExternalLink className="h-3.5 w-3.5 text-[#9496a0]" />
-                        </a>
-                      </>
-                    ) : (
-                      <DownloadButton label="Download for Windows" />
-                    )}
-                    {activePlatform.id === "windows" && release.stars !== null && <a
-                      href={SITE_CONFIG.repoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 px-5 py-3 rounded-full border border-white/[0.12] bg-white/[0.03] hover:bg-white/[0.07] text-sm font-medium text-[#f0f0f4] transition-colors"
-                    >
-                      <Star className="w-4 h-4 text-amber-300" />
-                      <span>Star on GitHub</span>
-                      <span className="text-xs text-[#9496a0]">{release.stars}</span>
-                    </a>}
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <p className="text-sm text-[#9496a0]">
-                      {activePlatform.unavailableNote}
-                    </p>
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex items-center gap-2 px-6 py-3 rounded-full border border-white/[0.08] bg-white/[0.02] text-sm font-medium text-[#666870] cursor-not-allowed"
-                    >
-                      Not available yet
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Right: Clean highlights + Setup Guide */}
-              <div className="md:col-span-5 p-6 sm:p-8 bg-[#0f1116] flex flex-col justify-between gap-6">
-                <ul className="space-y-3">
-                  {activePlatform.highlights.map((item) => (
-                    <li
-                      key={item}
-                      className="flex items-start gap-2.5 text-sm text-[#b4b7c2]"
-                    >
-                      <Check
-                        className={`w-4 h-4 shrink-0 mt-0.5 ${
-                          activePlatform.available
-                            ? "text-emerald-400"
-                            : "text-[#666870]"
-                        }`}
-                      />
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <Link
-                  href={activePlatform.id === "chromeos" ? "/guides/install-on-chromebook/" : "/guides/connect-chatgpt/"}
-                  className="inline-flex items-center justify-between px-4 py-2.5 rounded-xl bg-[#161920] border border-white/[0.08] hover:border-white/[0.16] text-xs font-medium text-[#f0f0f4] transition-colors"
+        <Reveal delay={0.06}>
+          <div className="relative rounded-[22px] bg-gradient-to-b from-white/[0.18] via-white/[0.06] to-white/[0.02] p-px shadow-[0_40px_100px_-30px_rgba(0,0,0,0.9)]">
+            <div className="overflow-hidden rounded-[21px] bg-[#101217]">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={platform.id}
+                  initial={prefersReduced ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -8 }}
+                  transition={{ duration: 0.22, ease: motionEase }}
+                  className="grid grid-cols-1 md:grid-cols-12"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <BookOpen className="w-4 h-4 text-[#9496a0]" />
-                    {activePlatform.id === "chromeos" ? "Chromebook install guide" : "Setup Guide"}
-                  </span>
-                  <ArrowRight className="w-3.5 h-3.5 text-[#9496a0]" />
-                </Link>
-              </div>
-            </motion.div>
-          </AnimatePresence>
-        </div>
+                  <div
+                    className="flex flex-col justify-between gap-8 border-b border-white/[0.07] p-6 sm:p-9 md:col-span-7 md:border-b-0 md:border-r"
+                    style={{
+                      backgroundImage: `radial-gradient(520px circle at 0% 0%, ${platform.glow}, transparent 62%)`,
+                    }}
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl border border-white/[0.12] bg-white/[0.05] text-[#f0f0f4] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]">
+                        <PlatformIcon className="h-7 w-7" />
+                      </div>
+                      <div>
+                        <div className="mb-1 flex flex-wrap items-center gap-2.5">
+                          <h3 className="text-2xl font-semibold tracking-[-0.02em] text-[#f0f0f4]">
+                            {platform.name}
+                          </h3>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${
+                              statusLive
+                                ? "border-emerald-400/25 bg-emerald-500/[0.12] text-emerald-300"
+                                : "border-white/[0.1] bg-white/[0.05] text-[#9496a0]"
+                            }`}
+                          >
+                            {platform.id === "windows" && !release.isDirectAsset
+                              ? release.checked
+                                ? "See releases"
+                                : "Checking…"
+                              : platform.statusLabel}
+                          </span>
+                        </div>
+                        <p className="text-sm text-[#9496a0]">{platform.osRequirement}</p>
+                      </div>
+                    </div>
 
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-6 text-xs text-[#9496a0]">
-          <Link
-            href="/news/mcp-code-v0-3-0/"
-            className="hover:text-[#f0f0f4] transition-colors"
-          >
-            Release Notes
+                    {platform.id === "windows" && (
+                      <div className="space-y-4">
+                        <DownloadButton label="Download for Windows" />
+                        <p className="font-mono text-[11px] leading-relaxed text-[#8a8d98]">
+                          {windowsMeta(release)}
+                        </p>
+                      </div>
+                    )}
+
+                    {platform.id === "chromeos" && (
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center gap-3">
+                          {debUrl && (
+                            <a
+                              href={debUrl}
+                              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f0f0f4] px-6 py-3 text-sm font-semibold text-[#0d0e12] shadow-[0_0_24px_rgba(255,255,255,0.14)] transition-colors hover:bg-white"
+                            >
+                              <Download className="h-4 w-4" aria-hidden="true" />
+                              Download .deb
+                            </a>
+                          )}
+                          {appImageUrl && (
+                            <a
+                              href={appImageUrl}
+                              className="inline-flex items-center justify-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-3 text-sm font-medium text-[#f0f0f4] transition-colors hover:border-white/[0.22] hover:bg-white/[0.07]"
+                            >
+                              AppImage
+                            </a>
+                          )}
+                          {!debUrl && !appImageUrl && (
+                            <a
+                              href={linuxReleaseUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center justify-center gap-2 rounded-full bg-[#f0f0f4] px-6 py-3 text-sm font-semibold text-[#0d0e12] transition-colors hover:bg-white"
+                            >
+                              View release
+                              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+                            </a>
+                          )}
+                        </div>
+                        <p className="font-mono text-[11px] leading-relaxed text-[#8a8d98]">
+                          {[linuxTag, ".deb recommended", debSize, "public prerelease"].filter(Boolean).join(" · ")}
+                        </p>
+                      </div>
+                    )}
+
+                    {platform.id === "macos" && (
+                      <div className="space-y-4">
+                        <p className="max-w-md text-sm leading-relaxed text-[#9496a0]">
+                          There is no macOS build yet, and no release date has been announced.
+                          Watch the repository to hear about new platforms.
+                        </p>
+                        <a
+                          href={SITE_CONFIG.repoUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-3 text-sm font-medium text-[#f0f0f4] transition-colors hover:border-white/[0.22] hover:bg-white/[0.07]"
+                        >
+                          Follow on GitHub
+                          <ArrowUpRight className="h-3.5 w-3.5 text-[#9496a0]" aria-hidden="true" />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex flex-col justify-between gap-7 bg-[#0c0d11] p-6 sm:p-9 md:col-span-5">
+                    {platform.highlights.length > 0 ? (
+                      <div>
+                        <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6f727c]">
+                          Included
+                        </p>
+                        <ul className="space-y-3">
+                          {platform.highlights.map((item) => (
+                            <li key={item} className="flex items-start gap-2.5 text-sm text-[#b4b7c2]">
+                              <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" aria-hidden="true" />
+                              <span>{item}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <div>
+                        <p className="mb-4 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#6f727c]">
+                          Available today
+                        </p>
+                        <p className="text-sm leading-relaxed text-[#b4b7c2]">
+                          MCP Code currently ships for Windows 11 and, as a public beta, for
+                          Chromebooks with Linux enabled.
+                        </p>
+                      </div>
+                    )}
+
+                    <Link
+                      href={platform.guideHref}
+                      className="group inline-flex items-center justify-between rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3 text-xs font-medium text-[#f0f0f4] transition-colors hover:border-white/[0.18] hover:bg-white/[0.06]"
+                    >
+                      <span className="inline-flex items-center gap-2">
+                        <BookOpen className="h-4 w-4 text-[#9496a0]" aria-hidden="true" />
+                        {platform.guideLabel}
+                      </span>
+                      <ArrowRight
+                        className="h-3.5 w-3.5 text-[#9496a0] transition-transform group-hover:translate-x-0.5"
+                        aria-hidden="true"
+                      />
+                    </Link>
+                  </div>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal delay={0.1} className="mt-7 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 text-xs text-[#9496a0]">
+          <Link href="/changelog/" className="inline-flex items-center gap-1.5 transition-colors hover:text-[#f0f0f4]">
+            <FileText className="h-3.5 w-3.5" aria-hidden="true" />
+            Changelog
           </Link>
-          <Link
-            href="/guides/install-on-chromebook/"
-            className="hover:text-[#f0f0f4] transition-colors"
-          >
-            Chromebook guide
+          <Link href="/news/mcp-code-v0-3-0/" className="transition-colors hover:text-[#f0f0f4]">
+            Release notes
           </Link>
           <a
             href={SITE_CONFIG.releasesUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="hover:text-[#f0f0f4] transition-colors"
+            className="inline-flex items-center gap-1 transition-colors hover:text-[#f0f0f4]"
           >
-            GitHub Releases
+            All releases on GitHub
+            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
           </a>
-        </div>
+          <a
+            href={`${SITE_CONFIG.repoUrl}/blob/main/LICENSE`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1 transition-colors hover:text-[#f0f0f4]"
+          >
+            MIT licensed
+            <ArrowUpRight className="h-3 w-3" aria-hidden="true" />
+          </a>
+        </Reveal>
       </div>
     </section>
   );

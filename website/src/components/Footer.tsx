@@ -3,6 +3,7 @@ import Image from "next/image";
 import { ArrowUpRight, BookOpen } from "lucide-react";
 import { SITE_CONFIG, withBasePath } from "@/lib/site";
 import { DownloadButton } from "./DownloadButton";
+import { FooterWordmark } from "./FooterWordmark";
 
 const footerGroups = [
   {
@@ -42,52 +43,77 @@ const repositoryLinks = [
   { label: "Windows releases", href: SITE_CONFIG.releasesUrl },
   { label: "Chromebook beta", href: SITE_CONFIG.chromeOsReleaseUrl },
   { label: "Report an issue", href: `${SITE_CONFIG.repoUrl}/issues` },
+  { label: "Security policy", href: `${SITE_CONFIG.repoUrl}/blob/main/SECURITY.md` },
 ] as const;
+
+const groupTitle =
+  "mb-4 font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[#6f727c]";
 
 export function Footer() {
   return (
-    <footer className="relative overflow-hidden border-t border-white/[0.07] bg-[#08090b]">
-      <div className="relative z-10 mx-auto max-w-6xl px-5 pb-7 pt-8 md:px-8 md:pb-9 md:pt-10">
-        <div className="flex flex-col gap-6 border-b border-white/[0.07] pb-8 sm:flex-row sm:items-center sm:justify-between">
-          <Link href="/" className="group inline-flex w-fit items-center gap-3">
-            <Image
-              src={withBasePath("/app-icon.png")}
-              alt=""
-              width={34}
-              height={34}
-              className="h-[34px] w-[34px] rounded-[10px] object-cover shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform duration-200 group-hover:scale-[1.04]"
-            />
-            <span>
-              <span className="block text-sm font-semibold tracking-[-0.015em] text-[#f0f0f4]">
+    <footer className="relative overflow-hidden bg-[#08090b]">
+      <div className="hairline absolute inset-x-0 top-0" aria-hidden="true" />
+
+      <div className="relative z-10 mx-auto max-w-6xl px-5 pt-14 md:px-8 md:pt-20">
+        {/* Closing call to action */}
+        <div className="flex flex-col gap-8 pb-12 md:flex-row md:items-end md:justify-between md:pb-16">
+          <div className="max-w-xl">
+            <Link href="/" className="group mb-6 inline-flex w-fit items-center gap-3">
+              <Image
+                src={withBasePath("/app-icon.png")}
+                alt=""
+                width={36}
+                height={36}
+                className="h-9 w-9 rounded-[10px] object-cover shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform duration-200 group-hover:scale-[1.04]"
+              />
+              <span className="text-sm font-semibold tracking-[-0.015em] text-[#f0f0f4]">
                 {SITE_CONFIG.name}
               </span>
-              <span className="mt-0.5 block text-[11px] text-[#6f727c]">
-                Local workspace for AI coding
-              </span>
-            </span>
-          </Link>
+            </Link>
+            <p className="text-2xl font-semibold leading-[1.15] tracking-[-0.03em] text-[#f0f0f4] sm:text-3xl">
+              Keep your code local.
+              <span className="block text-[#7d808c]">Let AI help on your terms.</span>
+            </p>
+          </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-3">
+            <DownloadButton label={`Download ${SITE_CONFIG.releaseTag}`} />
             <Link
               href="/guides/connect-chatgpt/"
-              className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-white/[0.025] px-4 py-2 text-xs font-medium text-[#c5c7ce] transition-colors hover:border-white/[0.18] hover:bg-white/[0.06] hover:text-white"
+              className="inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-white/[0.03] px-5 py-3 text-sm font-medium text-[#f0f0f4] transition-colors hover:border-white/[0.22] hover:bg-white/[0.07]"
             >
-              <BookOpen className="h-3.5 w-3.5" />
+              <BookOpen className="h-4 w-4 text-[#9496a0]" aria-hidden="true" />
               Setup guide
             </Link>
-            <DownloadButton label={`Download ${SITE_CONFIG.releaseTag}`} compact />
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-x-6 gap-y-10 py-12 sm:grid-cols-3 md:grid-cols-5 md:gap-x-8 md:py-16">
+        <div className="hairline" aria-hidden="true" />
+
+        <nav
+          aria-label="Footer"
+          className="grid grid-cols-2 gap-x-6 gap-y-10 py-12 sm:grid-cols-4 md:gap-x-8 md:py-16"
+        >
           {footerGroups.map((group) => (
-            <FooterGroup key={group.title} title={group.title} links={group.links} />
+            <div key={group.title}>
+              <p className={groupTitle}>{group.title}</p>
+              <ul className="space-y-2.5">
+                {group.links.map((link) => (
+                  <li key={link.label}>
+                    <Link
+                      href={link.href}
+                      className="text-[13px] leading-5 text-[#9a9ca5] transition-colors hover:text-[#f0f0f4]"
+                    >
+                      {link.label}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           ))}
 
           <div>
-            <p className="mb-4 text-[10px] font-semibold uppercase tracking-[0.13em] text-[#5f626c]">
-              Repository
-            </p>
+            <p className={groupTitle}>Repository</p>
             <ul className="space-y-2.5">
               {repositoryLinks.map((link) => (
                 <li key={link.label}>
@@ -95,75 +121,45 @@ export function Footer() {
                     href={link.href}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="group inline-flex items-center gap-1 text-xs leading-5 text-[#9a9ca5] transition-colors hover:text-[#f0f0f4]"
+                    className="group inline-flex items-center gap-1 text-[13px] leading-5 text-[#9a9ca5] transition-colors hover:text-[#f0f0f4]"
                   >
                     {link.label}
-                    <ArrowUpRight className="h-3 w-3 opacity-0 transition-opacity group-hover:opacity-60" />
+                    <ArrowUpRight
+                      className="h-3 w-3 opacity-40 transition-opacity group-hover:opacity-90"
+                      aria-hidden="true"
+                    />
                   </a>
                 </li>
               ))}
             </ul>
           </div>
+        </nav>
 
-          <div className="col-span-2 sm:col-span-1">
-            <p className="mb-4 text-[10px] font-semibold uppercase tracking-[0.13em] text-[#5f626c]">
-              Built around
-            </p>
-            <p className="max-w-[190px] text-xs leading-5 text-[#9a9ca5]">
-              Local projects, explicit permissions and approval-gated file writes.
-            </p>
+        {/* Release and legal meta, kept clear of the wordmark */}
+        <div className="flex flex-col gap-4 border-t border-white/[0.06] py-6 text-[11px] text-[#6f727c] sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <a
+              href={`${SITE_CONFIG.releasesUrl}/tag/${SITE_CONFIG.releaseTag}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.03] px-2.5 py-1 font-mono text-[#c5c7ce] transition-colors hover:border-white/[0.2] hover:text-[#f0f0f4]"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+              {SITE_CONFIG.releaseTag}
+            </a>
+            <span>Windows 11</span>
+            <span aria-hidden="true" className="h-3 w-px bg-white/[0.1]" />
+            <span>Chromebook beta</span>
+            <span aria-hidden="true" className="h-3 w-px bg-white/[0.1]" />
+            <span>MIT license</span>
           </div>
-        </div>
-
-        <div className="relative flex min-h-[190px] items-end justify-center overflow-hidden border-t border-white/[0.055] pt-10 sm:min-h-[250px] md:min-h-[310px]">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 bottom-[-0.17em] select-none whitespace-nowrap text-center text-[clamp(4.25rem,15.5vw,11.5rem)] font-semibold leading-none tracking-[-0.075em] text-transparent"
-            style={{
-              backgroundImage:
-                "linear-gradient(180deg, rgba(255,255,255,0.085) 0%, rgba(255,255,255,0.018) 82%)",
-              backgroundClip: "text",
-              WebkitBackgroundClip: "text",
-            }}
-          >
-            MCP Code
-          </div>
-
-          <div className="relative z-10 mb-2 flex w-full flex-col items-center justify-between gap-2 text-[10px] text-[#555861] sm:flex-row">
-            <span>© {new Date().getFullYear()} AX Labs</span>
-            <span className="hidden sm:inline">MCP Code · {SITE_CONFIG.releaseTag}</span>
-            <span className="hidden sm:inline">Local MCP · Secure Tunnel · Approvals</span>
-          </div>
+          <p>
+            © {new Date().getFullYear()} AX Labs. Local MCP, Secure Tunnel and approval-gated writes.
+          </p>
         </div>
       </div>
-    </footer>
-  );
-}
 
-function FooterGroup({
-  title,
-  links,
-}: {
-  title: string;
-  links: readonly { label: string; href: string }[];
-}) {
-  return (
-    <div>
-      <p className="mb-4 text-[10px] font-semibold uppercase tracking-[0.13em] text-[#5f626c]">
-        {title}
-      </p>
-      <ul className="space-y-2.5">
-        {links.map((link) => (
-          <li key={link.label}>
-            <Link
-              href={link.href}
-              className="text-xs leading-5 text-[#9a9ca5] transition-colors hover:text-[#f0f0f4]"
-            >
-              {link.label}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </div>
+      <FooterWordmark />
+    </footer>
   );
 }
