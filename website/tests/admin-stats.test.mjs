@@ -159,3 +159,64 @@ test("AdminAnalyticsView enforces accessibility, tabular-nums, Intl formatting, 
   assert.equal(/transition-all/.test(view), false, "Avoid transition-all; specify exact properties");
   assert.equal(/bg-gradient-to/.test(view), false, "Avoid decorative gradients in Calm Desktop Craft");
 });
+
+test("GitHub release parser filters drafts and foreign URLs, and prefers stable installers", async () => {
+  const { parseReleases, pickWindowsRelease, pickLinuxRelease, classifyAsset, totalDownloads, versionFromTag, formatBytes } =
+    await import("../src/lib/githubReleases.ts");
+
+  const base = "https://github.com/Axz-o/MCPCode/releases/download/";
+  const isAllowed = (url) => typeof url === "string" && url.startsWith(base);
+  const asset = (tag, name, extra = {}) => ({
+    name,
+    browser_download_url: `${base}${tag}/${name}`,
+    size: 1048576 * 30,
+    download_count: 3,
+    ...extra,
+  });
+
+  const raw = [
+    { tag_name: "v0.4.0-draft", html_url: "https://github.com/Axz-o/MCPCode/releases/tag/v0.4.0-draft", draft: true, prerelease: false, published_at: "2026-12-05T00:00:00Z", assets: [asset("v0.4.0-draft", "MCP.Code_0.4.0_x64-setup.exe")] },
+    { tag_name: "v0.3.0-chromeos-beta.1", html_url: "https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0-chromeos-beta.1", draft: false, prerelease: true, published_at: "2026-11-29T14:55:22Z", assets: [asset("v0.3.0-chromeos-beta.1", "MCP.Code_0.3.0_amd64.AppImage"), asset("v0.3.0-chromeos-beta.1", "MCP.Code_0.3.0_amd64.deb"), asset("v0.3.0-chromeos-beta.1", "SHA256SUMS.txt")] },
+    { tag_name: "v0.3.0", html_url: "https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0", draft: false, prerelease: false, published_at: "2026-11-29T10:36:00Z", assets: [asset("v0.3.0", "latest.json"), asset("v0.3.0", "MCP.Code_0.3.0_x64-setup.exe"), asset("v0.3.0", "MCP.Code_0.3.0_x64-setup.exe.sig"), { name: "evil.exe", browser_download_url: "https://evil.example.com/evil.exe", size: 1, download_count: 0 }] },
+    { tag_name: "v0.2.0", html_url: "https://github.com/Axz-o/MCPCode/releases/tag/v0.2.0", draft: false, prerelease: false, published_at: "2026-11-22T15:54:18Z", assets: [asset("v0.2.0", "MCP.Code_0.2.0_x64_en-US.msi")] },
+    "garbage",
+    null,
+  ];
+
+  const releases = parseReleases(raw, isAllowed);
+  assert.equal(releases.length, 3, "draft and malformed entries are dropped");
+  assert.equal(releases[0].tag, "v0.3.0-chromeos-beta.1", "sorted newest first");
+  assert.equal(releases[1].assets.some((a) => a.name === "evil.exe"), false, "foreign download URLs are dropped");
+
+  const windows = pickWindowsRelease(releases);
+  assert.equal(windows.release.tag, "v0.3.0", "stable beats a newer prerelease");
+  assert.equal(windows.asset.name, "MCP.Code_0.3.0_x64-setup.exe", "signature and updater files are never picked");
+
+  const linux = pickLinuxRelease(releases);
+  assert.equal(linux.release.tag, "v0.3.0-chromeos-beta.1");
+  assert.equal(linux.deb.name, "MCP.Code_0.3.0_amd64.deb");
+  assert.equal(linux.appImage.name, "MCP.Code_0.3.0_amd64.AppImage");
+
+  assert.equal(pickWindowsRelease([]), null);
+  assert.equal(pickLinuxRelease(parseReleases({ message: "API rate limit exceeded" }, isAllowed)), null);
+
+  assert.equal(classifyAsset("MCP.Code_0.3.0_x64-setup.exe.sig"), "signature");
+  assert.equal(classifyAsset("SHA256SUMS.txt"), "checksum");
+  assert.equal(classifyAsset("latest.json"), "updater");
+  assert.equal(totalDownloads(releases[0]), 6, "checksums are not counted as downloads");
+  assert.equal(versionFromTag("v0.3.0"), "0.3.0");
+  assert.equal(formatBytes(1048576 * 30), "30.0 MB");
+  assert.equal(formatBytes(null), null);
+});
+
+test("Changelog data is well formed and newest first", async () => {
+  const { CHANGELOG_ENTRIES } = await import("../src/lib/changelog.ts");
+  assert.ok(CHANGELOG_ENTRIES.length > 0);
+  for (const entry of CHANGELOG_ENTRIES) {
+    assert.match(entry.date, /^\d{4}-\d{2}-\d{2}$/);
+    assert.equal(entry.tag, `v${entry.version}`);
+    assert.ok(entry.sections.length > 0 && entry.sections.every((s) => s.items.length > 0));
+  }
+  const dates = CHANGELOG_ENTRIES.map((e) => e.date);
+  assert.deepEqual(dates, [...dates].sort().reverse());
+});
