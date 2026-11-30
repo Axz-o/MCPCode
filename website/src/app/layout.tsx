@@ -27,6 +27,18 @@ export const metadata: Metadata = {
     template: `%s | ${SITE_CONFIG.name}`,
   },
   description: SITE_CONFIG.description,
+  applicationName: SITE_CONFIG.name,
+  keywords: [
+    "MCP Code",
+    "Model Context Protocol",
+    "local AI coding workspace",
+    "ChatGPT MCP connector",
+    "approval-gated file edits",
+    "diff review",
+    "Secure Tunnel",
+    "Local MCP server",
+  ],
+  robots: { index: true, follow: true },
   icons: {
     icon: withBasePath("/app-icon.png"),
     apple: withBasePath("/app-icon.png"),
@@ -57,10 +69,28 @@ export const metadata: Metadata = {
   },
 };
 
+const structuredData = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: SITE_CONFIG.name,
+  applicationCategory: "DeveloperApplication",
+  operatingSystem: "Windows 11, ChromeOS (Linux)",
+  softwareVersion: SITE_CONFIG.version,
+  description: SITE_CONFIG.description,
+  url: absoluteUrl("/"),
+  downloadUrl: SITE_CONFIG.releasesUrl,
+  license: `${SITE_CONFIG.repoUrl}/blob/main/LICENSE`,
+  offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },
+};
+
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="min-h-screen bg-[#0d0e12] text-[#f0f0f4] font-sans antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(structuredData).replace(/</g, "\\u003c") }}
+        />
         {children}
       </body>
     </html>
