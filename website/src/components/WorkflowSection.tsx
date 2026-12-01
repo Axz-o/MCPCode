@@ -843,17 +843,33 @@ export function WorkflowSection() {
                       animate={{ opacity: 1, y: 0 }}
                       exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -6 }}
                       transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-                      className="space-y-0"
+                      className="p-5 sm:p-7 space-y-4"
                     >
-                      <Image
-                        src={withBasePath("/screenshots/approvals-diff.png")}
-                        alt="Approvals diff screen in MCP Code"
-                        width={1440}
-                        height={900}
-                        loading="lazy"
-                        className="w-full h-44 sm:h-48 object-cover object-top block"
-                      />
-                      <div className="p-4 sm:p-5 bg-[#12141a] border-t border-white/[0.07] space-y-3">
+                      {/* Native React Mico reply & workspace audit header */}
+                      <div className="rounded-xl border border-white/[0.08] bg-[#0b0c0f] p-4 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-2 font-medium text-[#f2f3f7]">
+                            <MicoMascot size={20} state="default" label="Mico" />
+                            <span>Mico reply · {selectedProject}</span>
+                          </span>
+                          <span className="font-mono text-[11px] text-[#7c7f8a] tabular-nums">
+                            {unappliedFiles.some((f) => f.status === "pending")
+                              ? "1 pending in queue"
+                              : approvedCount > 0
+                              ? "Audit saved locally"
+                              : "No files written"}
+                          </span>
+                        </div>
+                        <p className="text-xs sm:text-sm text-[#b8bac4] leading-relaxed">
+                          {approvedCount === 0
+                            ? "No proposed edits were applied to disk. Pending or rejected changes remain outside your repository."
+                            : approvedCount === 1
+                            ? "Applied your approved change to disk and attached a persistent summary card to this message."
+                            : "Applied both approved changes to disk and attached a persistent summary card to this message."}
+                        </p>
+                      </div>
+
+                      <div className="rounded-xl border border-white/[0.08] bg-[#12141a] p-4 space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                           <span className="inline-flex items-center gap-1.5 font-semibold text-[#f2f3f7] tabular-nums">
                             {approvedCount > 0 ? (
@@ -882,7 +898,9 @@ export function WorkflowSection() {
                               <span className="inline-flex items-center gap-1.5 text-[#f2f3f7] truncate min-w-0">
                                 <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                                 <span className="truncate">{item.file}</span>
-                                <span className="text-[#7c7f8a] hidden sm:inline">· applied</span>
+                                <span className="text-[#7c7f8a] hidden sm:inline">
+                                  · {item.dir} · applied
+                                </span>
                               </span>
                               <span className="shrink-0 flex items-center gap-2 tabular-nums">
                                 <span className="text-emerald-400">+{item.add}</span>
