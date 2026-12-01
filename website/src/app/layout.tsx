@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { IBM_Plex_Mono, Inter } from "next/font/google";
 import "./globals.css";
 import { SITE_CONFIG, withBasePath, absoluteUrl } from "@/lib/site";
 
@@ -9,9 +9,10 @@ const inter = Inter({
   display: "swap",
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const codeFont = IBM_Plex_Mono({
+  weight: ["400", "500"],
   subsets: ["latin"],
-  variable: "--font-jetbrains-mono",
+  variable: "--font-code",
   display: "swap",
 });
 
@@ -59,7 +60,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
+    <html lang="en" className={`dark ${inter.variable} ${codeFont.variable}`}>
       <body className="min-h-screen bg-[#0b0c0f] text-[#f2f3f7] font-sans antialiased">
         {children}
       </body>

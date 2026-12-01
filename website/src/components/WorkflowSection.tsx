@@ -700,11 +700,11 @@ export function WorkflowSection() {
                         })}
                       </div>
 
-                      <div className="rounded-xl border border-white/[0.08] bg-[#0b0c0f] overflow-hidden font-mono text-xs">
-                        <div className="px-3.5 py-2 border-b border-white/[0.06] text-[#7c7f8a] text-[11px] truncate">
+                      <div className="rounded-xl border border-white/[0.08] bg-[#0b0c0f] overflow-hidden font-mono text-[13px] sm:text-sm leading-relaxed">
+                        <div className="px-3.5 py-2 border-b border-white/[0.06] text-[#a2a5af] text-xs truncate">
                           @@ {DIFF_FILES[diffFile].path}
                         </div>
-                        <div className="p-3 space-y-1 tabular-nums overflow-x-auto">
+                        <div className="p-3 space-y-1.5 tabular-nums overflow-x-auto">
                           {DIFF_FILES[diffFile].lines.map((line) => (
                             <div
                               key={`${diffFile}-${line.num}-${line.type}`}
