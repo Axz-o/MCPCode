@@ -81,10 +81,10 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
     >
       <div
         ref={navRef}
-        className={`relative mx-auto flex h-12 max-w-7xl items-center justify-between gap-3 rounded-2xl border px-3 transition-all duration-200 md:px-3.5 ${
+        className={`relative mx-auto flex h-12 max-w-6xl items-center justify-between gap-3 rounded-2xl border px-3 transition-[background-color,border-color,box-shadow] duration-200 md:px-3.5 ${
           scrolled || mobileOpen
-            ? "border-white/[0.12] bg-[#0d0e12]/92 shadow-[0_18px_50px_rgba(0,0,0,0.5)] backdrop-blur-2xl"
-            : "border-white/[0.08] bg-[#101116]/72 shadow-[0_12px_36px_rgba(0,0,0,0.32)] backdrop-blur-xl"
+            ? "border-white/[0.13] bg-[#0b0c0f]/92 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_18px_50px_rgba(0,0,0,0.55)] backdrop-blur-2xl"
+            : "border-white/[0.08] bg-[#101217]/75 shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_12px_36px_rgba(0,0,0,0.34)] backdrop-blur-xl"
         }`}
         onMouseLeave={scheduleClose}
       >
@@ -187,11 +187,11 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
             href={SITE_CONFIG.repoUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/[0.1] bg-white/[0.03] hover:bg-white/[0.07] text-[#d1d5db] hover:text-[#f0f0f4] text-xs font-medium transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/[0.1] bg-white/[0.025] hover:bg-white/[0.06] hover:border-white/[0.16] active:scale-[0.98] text-[#d1d5db] hover:text-[#f2f3f7] text-xs font-medium transition-[background-color,border-color,color,transform] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35"
           >
-            <Star className="w-3.5 h-3.5 text-amber-300" />
+            <Star className="w-3.5 h-3.5 text-amber-300/90" aria-hidden="true" />
             <span>Star</span>
-            <span className="text-[11px] text-[#9496a0] pl-0.5">{release.stars}</span>
+            <span className="text-[11px] text-[#9598a4] pl-0.5 tabular-nums">{release.stars}</span>
           </a>}
           <DownloadButton label="Download" compact />
         </div>
@@ -216,8 +216,8 @@ export function NavbarClient({ guides, news }: NavbarClientProps) {
               initial={prefersReduced ? { opacity: 1 } : { opacity: 0, y: 6, scale: 0.985 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: 4, scale: 0.985 }}
-              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-              className="absolute left-1/2 top-[calc(100%+10px)] hidden w-[560px] max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#13151b]/98 shadow-[0_28px_80px_rgba(0,0,0,0.88)] backdrop-blur-2xl md:block"
+              transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+              className="origin-top absolute left-1/2 top-[calc(100%+10px)] hidden w-[560px] max-w-[calc(100vw-2rem)] -translate-x-1/2 overflow-hidden rounded-2xl border border-white/[0.12] bg-[#111319]/98 shadow-[inset_0_1px_0_rgba(255,255,255,0.06),0_28px_80px_rgba(0,0,0,0.88)] backdrop-blur-2xl md:block"
             >
               {openMenu === "guides" && (
                 <div>

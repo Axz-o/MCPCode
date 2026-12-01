@@ -6,15 +6,16 @@
 }
 
 :root {
-  --bg: #0d0e12;
-  --bg-raised: #111318;
-  --bg-elevated: #161920;
-  --border: rgba(255, 255, 255, 0.07);
-  --border-hover: rgba(255, 255, 255, 0.14);
-  --text-primary: #f0f0f4;
-  --text-secondary: #9496a0;
-  --text-muted: #5a5c68;
+  --bg: #0b0c0f;
+  --bg-raised: #101217;
+  --bg-elevated: #151820;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(255, 255, 255, 0.16);
+  --text-primary: #f2f3f7;
+  --text-secondary: #9598a4;
+  --text-muted: #5c5f6b;
   --accent: #ffffff;
+  --ease-out-expo: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 * { box-sizing: border-box; }
@@ -132,26 +133,35 @@ body {
   animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* Mico pulse ambient */
-@keyframes micoPulse {
-  0%, 100% { opacity: 0.6; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.04); }
+/* Mico subtle ambient float */
+@keyframes micoFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+.mico-float {
+  animation: micoFloat 4.2s ease-in-out infinite;
 }
 
 /* Dot grid background */
 .dot-grid {
-  background-image: radial-gradient(circle, rgba(255,255,255,0.025) 1px, transparent 1px);
+  background-image: radial-gradient(circle, rgba(255,255,255,0.03) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
-/* Purple glow behind hero window */
+/* Neutral studio rim light behind hero window */
 .hero-window-glow {
   position: absolute;
-  inset: -40px;
-  background: radial-gradient(ellipse 70% 60% at 50% 50%, rgba(100,80,220,0.14) 0%, transparent 70%);
+  inset: -32px;
+  background: radial-gradient(ellipse 68% 52% at 50% 42%, rgba(255,255,255,0.055) 0%, transparent 72%);
   pointer-events: none;
-  filter: blur(30px);
+  filter: blur(28px);
   z-index: 0;
+}
+
+/* Subtle top specular edge for elevated surfaces */
+.surface-specular {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 /* Markdown content prose (guides & news) */
@@ -313,7 +323,8 @@ body {
     scroll-behavior: auto;
   }
   .animate-fade-up,
-  .animate-marquee {
+  .animate-marquee,
+  .mico-float {
     animation: none;
   }
 }

@@ -24,25 +24,25 @@ export default function NewsIndexPage() {
   const posts = getAllNews();
 
   return (
-    <div className="min-h-screen bg-[#0d0e12] text-[#f0f0f4] flex flex-col">
+    <div className="min-h-screen bg-[#0b0c0f] text-[#f2f3f7] flex flex-col">
       <Navbar />
       <main className="flex-1 pt-28 pb-20">
         <div className="max-w-4xl mx-auto px-5 md:px-8">
-          <div className="mb-10">
-            <h1 className="text-3xl sm:text-4xl font-bold text-[#f0f0f4] tracking-tight mb-3">
+          <div className="mb-10 pb-8 border-b border-white/[0.07]">
+            <h1 className="text-3xl sm:text-4xl font-semibold text-[#f2f3f7] tracking-[-0.03em] mb-3">
               News
             </h1>
-            <p className="text-sm sm:text-base text-[#9496a0] max-w-2xl leading-relaxed">
+            <p className="text-sm sm:text-base text-[#9598a4] max-w-2xl leading-relaxed">
               Updates, alpha releases, and engineering notes from MCP Code, newest first.
             </p>
           </div>
 
-          <div className="space-y-4">
+          <div className="divide-y divide-white/[0.07] border-b border-white/[0.07]">
             {posts.map((post) => (
               <Link
                 key={post.slug}
                 href={`/news/${post.slug}/`}
-                className="group block rounded-2xl border border-white/[0.08] bg-[#111318] hover:border-white/[0.16] hover:bg-[#161920] p-6 transition-colors"
+                className="group block py-6 px-2 -mx-2 rounded-xl hover:bg-white/[0.02] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35"
               >
                 <div className="flex flex-wrap items-center gap-3 mb-3 text-xs text-[#7d808c]">
                   <span className="inline-flex items-center gap-1.5 font-mono">

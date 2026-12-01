@@ -12,7 +12,7 @@ const FAQ_ITEMS = [
   },
   {
     q: "Do I need an OpenAI API key to use MCP Code?",
-    a: "No. In MCP mode, you can connect your existing ChatGPT Web session using Local MCP and Secure Tunnel. Direct API mode is optional if you want to use your own OpenAI or Anthropic key.",
+    a: "No. In MCP mode, you can connect your existing ChatGPT Web session using Local MCP and Secure Tunnel. Direct API mode is optional if you want to use your own OpenAI, Anthropic, or Gemini key.",
   },
   {
     q: "How does ChatGPT Web reach my local workspace?",
@@ -33,46 +33,47 @@ export function FaqSection() {
   const prefersReduced = useReducedMotion();
 
   return (
-    <section className="py-16 md:py-24 border-t border-white/[0.07] bg-[#0d0e12]">
-      <div className="max-w-6xl mx-auto px-5 md:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-        <div className="lg:col-span-4">
-          <h2 className="text-2xl sm:text-3xl font-semibold text-[#f0f0f4] tracking-[-0.025em] mb-3">
+    <section className="py-16 md:py-24 border-t border-white/[0.07] bg-[#0b0c0f]">
+      <div className="max-w-6xl mx-auto px-5 md:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        <div className="lg:col-span-4 lg:sticky lg:top-24">
+          <h2 className="text-2xl sm:text-3xl font-semibold text-[#f2f3f7] tracking-[-0.03em] mb-3 text-balance">
             Questions
           </h2>
-          <p className="text-sm text-[#9496a0] leading-relaxed mb-5">
+          <p className="text-sm text-[#9598a4] leading-relaxed mb-5 text-pretty">
             Common answers about local approvals, Secure Tunnel, and pairing Mico
             with ChatGPT.
           </p>
           <Link
             href="/guides/connect-chatgpt/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#f0f0f4] hover:text-white transition-colors"
+            className="group inline-flex items-center gap-1.5 text-sm font-medium text-[#f2f3f7] hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35 rounded px-1 py-0.5"
           >
-            Read Setup Guide
-            <ArrowRight className="w-3.5 h-3.5 text-[#9496a0]" />
+            <span>Read Setup Guide</span>
+            <ArrowRight
+              className="w-3.5 h-3.5 text-[#9598a4] transition-transform duration-150 group-hover:translate-x-0.5"
+              aria-hidden="true"
+            />
           </Link>
         </div>
 
-        <div className="lg:col-span-8 space-y-2.5">
+        <div className="lg:col-span-8 divide-y divide-white/[0.07] border-y border-white/[0.07]">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIndex === idx;
             return (
-              <div
-                key={item.q}
-                className="rounded-xl border border-white/[0.08] bg-[#111318] overflow-hidden"
-              >
+              <div key={item.q}>
                 <button
                   type="button"
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
                   aria-expanded={isOpen}
-                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-white/[0.02] transition-colors"
+                  className="w-full py-5 px-1 flex items-center justify-between gap-4 text-left group cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35 rounded-md"
                 >
-                  <span className="text-sm sm:text-base font-medium text-[#f0f0f4]">
+                  <span className="text-sm sm:text-base font-medium text-[#e7e8ee] group-hover:text-white transition-colors">
                     {item.q}
                   </span>
                   <ChevronDown
-                    className={`w-4 h-4 text-[#9496a0] shrink-0 transition-transform duration-200 ${
-                      isOpen ? "rotate-180" : ""
+                    className={`w-4 h-4 text-[#7c7f8a] group-hover:text-[#f2f3f7] shrink-0 transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] ${
+                      isOpen ? "rotate-180 text-[#f2f3f7]" : ""
                     }`}
+                    aria-hidden="true"
                   />
                 </button>
                 <AnimatePresence initial={false}>
@@ -81,10 +82,10 @@ export function FaqSection() {
                       initial={prefersReduced ? { opacity: 1 } : { opacity: 0, height: 0 }}
                       animate={{ opacity: 1, height: "auto" }}
                       exit={prefersReduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
                       className="overflow-hidden"
                     >
-                      <div className="px-5 pb-4 text-sm text-[#9496a0] leading-relaxed border-t border-white/[0.05] pt-3">
+                      <div className="pb-5 pr-8 text-sm text-[#9598a4] leading-relaxed">
                         {item.a}
                       </div>
                     </motion.div>

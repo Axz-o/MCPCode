@@ -16,7 +16,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const viewport: Viewport = {
-  themeColor: "#0d0e12",
+  themeColor: "#0b0c0f",
   colorScheme: "dark",
 };
 
@@ -60,7 +60,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`dark ${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#0d0e12] text-[#f0f0f4] font-sans antialiased">
+      <body className="min-h-screen bg-[#0b0c0f] text-[#f2f3f7] font-sans antialiased">
         {children}
       </body>
     </html>

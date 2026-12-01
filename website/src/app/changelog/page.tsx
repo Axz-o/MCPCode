@@ -151,16 +151,16 @@ const BADGE_STYLES: Record<"Added" | "Improved" | "Fixed", string> = {
 
 export default function ChangelogPage() {
   return (
-    <div className="min-h-screen bg-[#0d0e12] text-[#f0f0f4] flex flex-col">
+    <div className="min-h-screen bg-[#0b0c0f] text-[#f2f3f7] flex flex-col">
       <Navbar />
       <main className="flex-1 pt-28 pb-20">
         <div className="max-w-4xl mx-auto px-5 md:px-8">
-          <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
+          <div className="flex flex-wrap items-end justify-between gap-4 mb-10 pb-8 border-b border-white/[0.07]">
             <div>
-              <h1 className="text-3xl sm:text-4xl font-bold text-[#f0f0f4] tracking-tight mb-3">
+              <h1 className="text-3xl sm:text-4xl font-semibold text-[#f2f3f7] tracking-[-0.03em] mb-3">
                 Changelog
               </h1>
-              <p className="text-sm sm:text-base text-[#9496a0] max-w-2xl leading-relaxed">
+              <p className="text-sm sm:text-base text-[#9598a4] max-w-2xl leading-relaxed">
                 Every notable release, feature, and bug fix shipped in MCP Code.
               </p>
             </div>
