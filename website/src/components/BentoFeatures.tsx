@@ -5,33 +5,48 @@ import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import {
   ShieldCheck,
-  HardDrive,
-  Cable,
-  ArrowLeftRight,
   Lock,
   FolderGit2,
   ArrowRight,
   RotateCcw,
+  Check,
 } from "lucide-react";
 
-const CONNECTION_GROUPS = [
+const THREE_FACTS = [
   {
-    group: "MCP Mode",
-    items: [
-      { name: "ChatGPT Web (MCP)", meta: "Paired session" },
-      { name: "Local MCP", meta: "127.0.0.1:8765" },
-      { name: "Secure Tunnel", meta: "Encrypted HTTPS" },
-    ],
+    index: "01",
+    title: "Choose a project.",
+    body: "Select a local repository folder. Read access stays scoped to that directory, edits require approval, and deletes stay denied by default.",
+    meta: "read: allow · edit: approval · delete: deny",
   },
   {
-    group: "Direct API",
-    items: [
-      { name: "OpenAI API", meta: "Your key" },
-      { name: "Anthropic Claude", meta: "Your key" },
-      { name: "Google Gemini", meta: "Your key" },
-    ],
+    index: "02",
+    title: "Work in ChatGPT.",
+    body: "Pair ChatGPT Web over Local MCP and Secure Tunnel, or switch to your own OpenAI, Anthropic, or Gemini API key mid-project without losing context.",
+    meta: "MCP 127.0.0.1:8765 · Direct API",
+  },
+  {
+    index: "03",
+    title: "Review changes before they reach disk.",
+    body: "Proposed edits wait in Approvals with exact line deltas. Nothing writes to your repository until you accept each file.",
+    meta: "Staged queue · Per-file diff",
   },
 ] as const;
+
+const ROUTE_STEPS = {
+  MCP: [
+    { label: "ChatGPT Web", detail: "Paired session" },
+    { label: "Secure Tunnel", detail: "Encrypted HTTPS" },
+    { label: "Local MCP", detail: "127.0.0.1:8765" },
+    { label: "Project", detail: "Scoped read" },
+  ],
+  API: [
+    { label: "Mico Workspace", detail: "Local context" },
+    { label: "Direct API", detail: "OpenAI · Claude · Gemini" },
+    { label: "Your Key", detail: "Stored locally" },
+    { label: "Project", detail: "Approval-gated" },
+  ],
+} as const;
 
 export function BentoFeatures() {
   const [mode, setMode] = useState<"MCP" | "API">("MCP");
@@ -41,6 +56,7 @@ export function BentoFeatures() {
   const fileCount = secondApproved ? 2 : 1;
   const totalAdd = secondApproved ? 61 : 34;
   const totalDel = secondApproved ? 20 : 14;
+  const activeRoute = ROUTE_STEPS[mode];
 
   return (
     <section className="py-16 md:py-24 border-t border-white/[0.07] bg-[#0b0c0f]">
@@ -51,8 +67,8 @@ export function BentoFeatures() {
               What MCP Code does
             </h2>
             <p className="text-sm sm:text-base text-[#9598a4] leading-relaxed text-pretty">
-              Your repository stays on disk while ChatGPT and API models get structured,
-              approval-gated access.
+              Your repository stays on your disk while ChatGPT and API models get
+              structured, approval-gated access.
             </p>
           </div>
           <Link
@@ -67,33 +83,126 @@ export function BentoFeatures() {
           </Link>
         </div>
 
-        {/* Architectural hairline-divided grid */}
-        <div className="rounded-2xl border border-white/[0.08] bg-[#101217] surface-specular overflow-hidden grid grid-cols-1 md:grid-cols-12">
-          {/* Cell 1 (wide): Interactive approval-gated writes */}
-          <div className="md:col-span-7 p-6 sm:p-7 flex flex-col justify-between gap-6 border-b border-white/[0.07] md:border-r">
-            <div>
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <span className="inline-flex items-center gap-2 text-xs font-medium text-emerald-400">
-                  <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                  Approval-gated writes
-                </span>
-                <span className="font-mono text-[11px] text-[#5c5f6b] tabular-nums">
-                  Fig 01
+        {/* Single architectural split: three concrete facts + one authentic desktop artifact */}
+        <div className="rounded-2xl border border-white/[0.08] bg-[#101217] surface-specular overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+          {/* Left: Three concrete facts */}
+          <div className="lg:col-span-5 divide-y divide-white/[0.07] border-b lg:border-b-0 lg:border-r border-white/[0.07] flex flex-col justify-between">
+            {THREE_FACTS.map((fact) => (
+              <div key={fact.index} className="p-6 sm:p-7 flex-1 flex flex-col justify-center">
+                <div className="flex items-baseline gap-3 mb-2">
+                  <span className="font-mono text-[11px] font-medium text-[#6d707c] tabular-nums shrink-0">
+                    {fact.index}
+                  </span>
+                  <h3 className="text-base sm:text-lg font-semibold text-[#f2f3f7] tracking-[-0.015em]">
+                    {fact.title}
+                  </h3>
+                </div>
+                <p className="text-sm text-[#9598a4] leading-relaxed pl-7 mb-2.5 text-pretty">
+                  {fact.body}
+                </p>
+                <div className="pl-7 font-mono text-[11px] text-[#6d707c]">
+                  {fact.meta}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Right: One authentic desktop/product artifact */}
+          <div className="lg:col-span-7 p-5 sm:p-7 bg-[#0d0f13] flex flex-col justify-between gap-5">
+            {/* Desktop workspace header bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-white/[0.07]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="inline-flex items-center gap-2 text-xs font-mono text-[#e5e7eb] truncate">
+                  <FolderGit2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                  <span translate="no">MCPCode</span>
+                  <span className="text-[#5c5f6b]">·</span>
+                  <span className="text-[#7c7f8a]" translate="no">127.0.0.1:8765/mcp</span>
                 </span>
               </div>
-              <h3 className="text-lg sm:text-xl font-semibold text-[#f2f3f7] tracking-[-0.015em] mb-2">
-                Review every diff before disk changes
-              </h3>
-              <p className="text-sm text-[#9598a4] leading-relaxed">
-                Edits wait in Approvals until you accept them. Approved files appear
-                immediately in the message&apos;s applied changes card.
-              </p>
+
+              <div
+                role="group"
+                aria-label="Connection mode"
+                className="inline-flex items-center p-1 rounded-full bg-[#101217] border border-white/[0.09] shrink-0 relative"
+              >
+                {(["MCP", "API"] as const).map((item) => (
+                  <button
+                    key={item}
+                    type="button"
+                    onClick={() => setMode(item)}
+                    aria-pressed={mode === item}
+                    className={`relative px-3.5 py-1 rounded-full text-xs font-medium transition-colors z-10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                      mode === item
+                        ? "text-[#0b0c0f] font-semibold"
+                        : "text-[#9598a4] hover:text-[#f2f3f7]"
+                    }`}
+                  >
+                    {mode === item && (
+                      <motion.span
+                        layoutId="bento-mode-pill"
+                        transition={
+                          prefersReduced
+                            ? { duration: 0 }
+                            : { type: "spring", stiffness: 460, damping: 34 }
+                        }
+                        className="absolute inset-0 rounded-full bg-[#f2f3f7] -z-10"
+                      />
+                    )}
+                    {item}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            <div className="rounded-xl border border-white/[0.08] bg-[#0b0c0f] p-4 space-y-2.5">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#f2f3f7] tabular-nums">
-                  {fileCount} {fileCount === 1 ? "changed file" : "changed files"}
+            {/* Live connection path + permission state */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#101217] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#7c7f8a]">
+                <span>
+                  {mode === "MCP" ? "ACTIVE BRIDGE ROUTE" : "DIRECT API ROUTE"}{" "}
+                  <span className="text-[#5c5f6b]">· Simulated preview</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                  <Lock className="w-3 h-3" aria-hidden="true" />
+                  Read-only until approved
+                </span>
+              </div>
+
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={mode}
+                  initial={prefersReduced ? false : { opacity: 0, y: 4 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
+                  transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
+                  className="grid grid-cols-2 sm:grid-cols-4 gap-2"
+                >
+                  {activeRoute.map((node, i) => (
+                    <div
+                      key={node.label}
+                      className="rounded-lg bg-[#0b0c0f] border border-white/[0.06] px-3 py-2.5"
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono text-[#5c5f6b] mb-1 tabular-nums">
+                        <span>0{i + 1}</span>
+                        <span className="h-1.5 w-1.5 rounded-full bg-emerald-400/80" aria-hidden="true" />
+                      </div>
+                      <div className="text-xs font-medium text-[#f2f3f7] truncate">
+                        {node.label}
+                      </div>
+                      <div className="text-[11px] font-mono text-[#7c7f8a] truncate">
+                        {node.detail}
+                      </div>
+                    </div>
+                  ))}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+
+            {/* Interactive Approval-gated diff card */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#101217] p-4 space-y-2.5">
+              <div className="flex items-center justify-between gap-3 text-xs">
+                <span className="inline-flex items-center gap-2 font-semibold text-[#f2f3f7] tabular-nums">
+                  <ShieldCheck className="w-4 h-4 text-emerald-400" aria-hidden="true" />
+                  {fileCount} {fileCount === 1 ? "changed file" : "changed files"} applied
                 </span>
                 <span className="font-mono flex items-center gap-2 tabular-nums">
                   <span className="text-emerald-400">+{totalAdd}</span>
@@ -103,8 +212,11 @@ export function BentoFeatures() {
 
               <div className="flex items-center justify-between text-xs font-mono py-2 px-3 rounded-lg bg-[#151820] border border-white/[0.06]">
                 <span className="text-[#e5e7eb] truncate min-w-0">
-                  AuroraTooltip.tsx{" "}
-                  <span className="text-[#7c7f8a]">· ui/src/aurora</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                    AuroraTooltip.tsx{" "}
+                    <span className="text-[#7c7f8a]">· ui/src/aurora</span>
+                  </span>
                 </span>
                 <span className="shrink-0 ml-2 flex items-center gap-2 tabular-nums">
                   <span className="text-emerald-400">+34</span>
@@ -122,7 +234,8 @@ export function BentoFeatures() {
                     transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
                     className="flex items-center justify-between text-xs font-mono py-2 px-3 rounded-lg bg-[#151820] border border-emerald-500/25"
                   >
-                    <span className="text-[#e5e7eb] truncate min-w-0">
+                    <span className="text-[#e5e7eb] truncate min-w-0 inline-flex items-center gap-1.5">
+                      <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
                       aurora.css <span className="text-[#7c7f8a]">· ui/src/aurora</span>
                     </span>
                     <span className="shrink-0 ml-2 flex items-center gap-2.5 tabular-nums">
@@ -149,7 +262,7 @@ export function BentoFeatures() {
                     className="flex items-center justify-between text-xs font-mono py-2 px-3 rounded-lg bg-[#151820]/70 border border-amber-400/20"
                   >
                     <span className="text-[#b8bac4] truncate min-w-0">
-                      aurora.css <span className="text-[#7c7f8a]">(pending)</span>
+                      aurora.css <span className="text-[#7c7f8a]">(staged · not on disk)</span>
                     </span>
                     <button
                       type="button"
@@ -161,190 +274,6 @@ export function BentoFeatures() {
                   </motion.div>
                 )}
               </AnimatePresence>
-            </div>
-          </div>
-
-          {/* Cell 2: Structured Connections & AI Integrations Matrix */}
-          <div className="md:col-span-5 p-6 sm:p-7 flex flex-col justify-between gap-6 border-b border-white/[0.07]">
-            <div>
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <span className="inline-flex items-center gap-2 text-xs font-medium text-[#9598a4]">
-                  <Cable className="w-4 h-4 text-[#f2f3f7]" aria-hidden="true" />
-                  Flexible connections
-                </span>
-                <span className="font-mono text-[11px] text-[#5c5f6b] tabular-nums">
-                  Fig 02
-                </span>
-              </div>
-              <h3 className="text-lg sm:text-xl font-semibold text-[#f2f3f7] tracking-[-0.015em] mb-2">
-                Use the AI plan you already have
-              </h3>
-              <p className="text-sm text-[#9598a4] leading-relaxed">
-                Pair ChatGPT Web via Local MCP and Secure Tunnel, or use your own
-                OpenAI, Anthropic, or Gemini key for direct API tasks.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.08] bg-[#0b0c0f] divide-y divide-white/[0.06]">
-              {CONNECTION_GROUPS.map((group) => (
-                <div key={group.group} className="p-3.5">
-                  <div className="text-[10px] font-mono uppercase tracking-[0.08em] text-[#6d707c] mb-2">
-                    {group.group}
-                  </div>
-                  <div className="space-y-1.5">
-                    {group.items.map((item) => (
-                      <div
-                        key={item.name}
-                        className="flex items-center justify-between text-xs"
-                      >
-                        <span className="inline-flex items-center gap-2 text-[#e5e7eb] font-medium">
-                          <span
-                            className="h-1.5 w-1.5 rounded-full bg-emerald-400/80"
-                            aria-hidden="true"
-                          />
-                          {item.name}
-                        </span>
-                        <span className="font-mono text-[11px] text-[#7c7f8a]">
-                          {item.meta}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Cell 3: Stored on your computer */}
-          <div className="md:col-span-5 p-6 sm:p-7 flex flex-col justify-between gap-6 border-b md:border-b-0 md:border-r border-white/[0.07]">
-            <div>
-              <div className="flex items-center justify-between gap-3 mb-3">
-                <span className="inline-flex items-center gap-2 text-xs font-medium text-[#9598a4]">
-                  <HardDrive className="w-4 h-4 text-[#f2f3f7]" aria-hidden="true" />
-                  Local storage
-                </span>
-                <span className="font-mono text-[11px] text-[#5c5f6b] tabular-nums">
-                  Fig 03
-                </span>
-              </div>
-              <h3 className="text-lg sm:text-xl font-semibold text-[#f2f3f7] tracking-[-0.015em] mb-2">
-                Your code stays on your disk
-              </h3>
-              <p className="text-sm text-[#9598a4] leading-relaxed">
-                Projects, read/edit/build permissions, chat history, and applied
-                change records stay in your local workspace.
-              </p>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.08] bg-[#0b0c0f] p-4 space-y-2.5 text-xs font-mono">
-              <div className="flex items-center justify-between text-[#e5e7eb]">
-                <span className="inline-flex items-center gap-2">
-                  <FolderGit2 className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-                  <span translate="no">127.0.0.1:8765/mcp</span>
-                </span>
-                <Lock className="w-3.5 h-3.5 text-[#7c7f8a]" aria-hidden="true" />
-              </div>
-              <div className="h-px bg-white/[0.06]" aria-hidden="true" />
-              <div className="grid grid-cols-3 gap-2 text-[11px]">
-                <div className="rounded-md bg-[#151820] px-2 py-1.5 border border-white/[0.05]">
-                  <span className="block text-[#7c7f8a]">read</span>
-                  <span className="text-emerald-400">allow</span>
-                </div>
-                <div className="rounded-md bg-[#151820] px-2 py-1.5 border border-white/[0.05]">
-                  <span className="block text-[#7c7f8a]">edit</span>
-                  <span className="text-[#f2f3f7]">approval</span>
-                </div>
-                <div className="rounded-md bg-[#151820] px-2 py-1.5 border border-white/[0.05]">
-                  <span className="block text-[#7c7f8a]">delete</span>
-                  <span className="text-[#7c7f8a]">deny</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Cell 4 (wide): Animated MCP / API mode switch */}
-          <div className="md:col-span-7 p-6 sm:p-7 flex flex-col justify-between gap-6">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div>
-                <div className="flex items-center gap-3 mb-3">
-                  <span className="inline-flex items-center gap-2 text-xs font-medium text-[#9598a4]">
-                    <ArrowLeftRight className="w-4 h-4 text-[#f2f3f7]" aria-hidden="true" />
-                    Switch engines mid-project
-                  </span>
-                  <span className="font-mono text-[11px] text-[#5c5f6b] tabular-nums">
-                    Fig 04
-                  </span>
-                </div>
-                <h3 className="text-lg sm:text-xl font-semibold text-[#f2f3f7] tracking-[-0.015em]">
-                  Switch between MCP and API without losing context
-                </h3>
-              </div>
-
-              <div className="inline-flex items-center p-1 rounded-full bg-[#0b0c0f] border border-white/[0.09] self-start shrink-0 relative">
-                {(["MCP", "API"] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setMode(item)}
-                    className={`relative px-3.5 py-1 rounded-full text-xs font-medium transition-colors z-10 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
-                      mode === item
-                        ? "text-[#0b0c0f] font-semibold"
-                        : "text-[#9598a4] hover:text-[#f2f3f7]"
-                    }`}
-                  >
-                    {mode === item && (
-                      <motion.span
-                        layoutId="bento-mode-pill"
-                        transition={
-                          prefersReduced
-                            ? { duration: 0 }
-                            : { type: "spring", stiffness: 460, damping: 34 }
-                        }
-                        className="absolute inset-0 rounded-full bg-[#f2f3f7] -z-10"
-                      />
-                    )}
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-xl border border-white/[0.08] bg-[#0b0c0f] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={mode}
-                  initial={prefersReduced ? false : { opacity: 0, y: 4 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={prefersReduced ? { opacity: 0 } : { opacity: 0, y: -4 }}
-                  transition={{ duration: 0.16, ease: [0.23, 1, 0.32, 1] }}
-                  className="text-xs sm:text-sm text-[#b8bac4]"
-                >
-                  {mode === "MCP" ? (
-                    <>
-                      <span className="font-semibold text-[#f2f3f7]">MCP mode:</span>{" "}
-                      Routes prompts from Mico through Local MCP and Secure Tunnel to
-                      your paired ChatGPT Web session.
-                    </>
-                  ) : (
-                    <>
-                      <span className="font-semibold text-[#f2f3f7]">API mode:</span>{" "}
-                      Uses your configured OpenAI, Anthropic, or Gemini key with model
-                      and reasoning effort controls directly in Mico.
-                    </>
-                  )}
-                </motion.div>
-              </AnimatePresence>
-
-              <Link
-                href="/guides/connect-chatgpt/"
-                className="group inline-flex items-center gap-1.5 text-xs font-medium text-[#f2f3f7] hover:text-white shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35 rounded px-1 py-0.5"
-              >
-                <span>Setup guide</span>
-                <ArrowRight
-                  className="w-3.5 h-3.5 text-[#9598a4] transition-transform duration-150 group-hover:translate-x-0.5"
-                  aria-hidden="true"
-                />
-              </Link>
             </div>
           </div>
         </div>
