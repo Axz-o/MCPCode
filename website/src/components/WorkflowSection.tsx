@@ -227,9 +227,29 @@ export function WorkflowSection() {
   const activeScene = WORKFLOW_SCENES[activeIndex] ?? WORKFLOW_SCENES[0];
   const progressPct = ((activeIndex + 1) / WORKFLOW_SCENES.length) * 100;
 
-  const approvedCount =
-    (fileDecisions.tooltip === "approved" ? 1 : 0) +
-    (fileDecisions.css === "approved" ? 1 : 0);
+  const approvalItems = [
+    {
+      key: "tooltip" as const,
+      file: "AuroraTooltip.tsx",
+      dir: "ui/src/aurora",
+      add: 34,
+      del: 14,
+      status: fileDecisions.tooltip,
+    },
+    {
+      key: "css" as const,
+      file: "aurora.css",
+      dir: "ui/src/aurora",
+      add: 27,
+      del: 6,
+      status: fileDecisions.css,
+    },
+  ];
+  const approvedFiles = approvalItems.filter((item) => item.status === "approved");
+  const unappliedFiles = approvalItems.filter((item) => item.status !== "approved");
+  const approvedCount = approvedFiles.length;
+  const appliedAdd = approvedFiles.reduce((sum, item) => sum + item.add, 0);
+  const appliedDel = approvedFiles.reduce((sum, item) => sum + item.del, 0);
 
   return (
     <section
@@ -831,17 +851,68 @@ export function WorkflowSection() {
                         width={1440}
                         height={900}
                         loading="lazy"
-                        className="w-full h-auto block"
+                        className="w-full h-44 sm:h-48 object-cover object-top block"
                       />
-                      <div className="px-4 py-3 bg-[#12141a] border-t border-white/[0.07] flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-medium text-[#f2f3f7]">
-                          <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
-                          2 changed files applied to disk
-                        </span>
-                        <span className="font-mono flex items-center gap-2 tabular-nums">
-                          <span className="text-emerald-400">+61</span>
-                          <span className="text-red-400">−20</span>
-                        </span>
+                      <div className="p-4 sm:p-5 bg-[#12141a] border-t border-white/[0.07] space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 font-semibold text-[#f2f3f7] tabular-nums">
+                            {approvedCount > 0 ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-400" aria-hidden="true" />
+                            ) : (
+                              <Lock className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                            )}
+                            {approvedCount === 0
+                              ? "0 files written to disk"
+                              : `${approvedCount} ${
+                                  approvedCount === 1 ? "changed file" : "changed files"
+                                } applied to disk`}
+                          </span>
+                          <span className="font-mono flex items-center gap-2 tabular-nums">
+                            <span className="text-emerald-400">+{appliedAdd}</span>
+                            <span className="text-red-400">−{appliedDel}</span>
+                          </span>
+                        </div>
+
+                        <div className="space-y-1.5 text-xs font-mono">
+                          {approvedFiles.map((item) => (
+                            <div
+                              key={item.key}
+                              className="flex items-center justify-between gap-2 py-2 px-3 rounded-lg bg-[#0b0c0f] border border-emerald-500/25"
+                            >
+                              <span className="inline-flex items-center gap-1.5 text-[#f2f3f7] truncate min-w-0">
+                                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" aria-hidden="true" />
+                                <span className="truncate">{item.file}</span>
+                                <span className="text-[#7c7f8a] hidden sm:inline">· applied</span>
+                              </span>
+                              <span className="shrink-0 flex items-center gap-2 tabular-nums">
+                                <span className="text-emerald-400">+{item.add}</span>
+                                <span className="text-red-400">−{item.del}</span>
+                              </span>
+                            </div>
+                          ))}
+
+                          {unappliedFiles.map((item) => (
+                            <div
+                              key={item.key}
+                              className="flex items-center justify-between gap-2 py-2 px-3 rounded-lg bg-[#0b0c0f]/70 border border-white/[0.06] text-[#8b8e9a]"
+                            >
+                              <span className="truncate min-w-0">
+                                {item.file}{" "}
+                                <span className="text-[#6d707c]">
+                                  (not on disk ·{" "}
+                                  {item.status === "rejected" ? "rejected" : "pending approval"})
+                                </span>
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveIndex(5)}
+                                className="shrink-0 text-[11px] font-sans font-medium text-[#b8bac4] hover:text-white underline underline-offset-2 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/35 rounded px-1"
+                              >
+                                Review
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </motion.div>
                   )}
