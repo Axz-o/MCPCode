@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, Calendar } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { getAllNews } from "@/lib/content";
@@ -22,59 +21,47 @@ export const metadata: Metadata = {
 
 export default function NewsIndexPage() {
   const posts = getAllNews();
+  const [latest, ...rest] = posts;
 
   return (
-    <div className="min-h-screen bg-[#0d0e12] text-[#f0f0f4] flex flex-col">
+    <div className="flex min-h-screen flex-col bg-black text-[#f5f5f7]">
       <Navbar />
-      <main className="flex-1 pt-28 pb-20">
-        <div className="max-w-4xl mx-auto px-5 md:px-8">
-          <div className="mb-10">
-            <h1 className="text-3xl sm:text-4xl font-bold text-[#f0f0f4] tracking-tight mb-3">
-              News
-            </h1>
-            <p className="text-sm sm:text-base text-[#9496a0] max-w-2xl leading-relaxed">
-              Updates, alpha releases, and engineering notes from MCP Code, newest first.
-            </p>
-          </div>
+      <main className="flex-1 pb-28 pt-40">
+        <div className="mx-auto max-w-4xl px-6">
+          <h1 className="text-5xl font-semibold tracking-[-0.04em] sm:text-7xl">News.</h1>
+          <p className="mt-5 text-lg text-[#86868b] sm:text-xl">What changed in MCP Code, newest first.</p>
 
-          <div className="space-y-4">
-            {posts.map((post) => (
-              <Link
-                key={post.slug}
-                href={`/news/${post.slug}/`}
-                className="group block rounded-2xl border border-white/[0.08] bg-[#111318] hover:border-white/[0.16] hover:bg-[#161920] p-6 transition-colors"
-              >
-                <div className="flex flex-wrap items-center gap-3 mb-3 text-xs text-[#7d808c]">
-                  <span className="inline-flex items-center gap-1.5 font-mono">
-                    <Calendar className="w-3 h-3" />
-                    {post.date}
-                  </span>
-                  {post.version && (
-                    <span className="font-mono px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-400/20">
-                      v{post.version}
-                    </span>
-                  )}
-                  {post.tag && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/[0.09] text-[#d1d5db] font-medium">
-                      {post.tag}
-                    </span>
-                  )}
-                </div>
+          {latest && (
+            <Link href={`/news/${latest.slug}/`} className="group mt-20 block border-t border-white/[0.1] pt-12">
+              <p className="text-[15px] text-[#86868b]">
+                {latest.date}
+                {latest.version ? `, version ${latest.version}` : ""}
+              </p>
+              <h2 className="mt-4 text-4xl font-semibold leading-[1.08] tracking-[-0.03em] transition-colors group-hover:text-white sm:text-5xl">
+                {latest.title}
+              </h2>
+              <p className="mt-5 max-w-2xl text-[19px] leading-relaxed text-[#a1a1a6]">{latest.summary}</p>
+              <span className="mt-6 inline-block text-[17px] text-[#2997ff] group-hover:underline">Read the post</span>
+            </Link>
+          )}
 
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <h2 className="text-lg sm:text-xl font-semibold text-[#f0f0f4] group-hover:text-white mb-2">
-                      {post.title}
-                    </h2>
-                    <p className="text-sm text-[#9496a0] leading-relaxed">
-                      {post.summary}
-                    </p>
-                  </div>
-                  <ArrowRight className="w-5 h-5 text-[#7d808c] group-hover:text-[#f0f0f4] group-hover:translate-x-0.5 transition-all shrink-0 mt-1" />
-                </div>
-              </Link>
-            ))}
-          </div>
+          {rest.length > 0 && (
+            <ul className="mt-20 border-t border-white/[0.1]">
+              {rest.map((post) => (
+                <li key={post.slug} className="border-b border-white/[0.1]">
+                  <Link href={`/news/${post.slug}/`} className="group grid gap-2 py-8 sm:grid-cols-[160px_1fr] sm:gap-8">
+                    <span className="text-[15px] text-[#86868b]">{post.date}</span>
+                    <span>
+                      <span className="block text-2xl font-semibold tracking-tight text-[#f5f5f7] group-hover:text-white">
+                        {post.title}
+                      </span>
+                      <span className="mt-2 block text-[17px] leading-relaxed text-[#86868b]">{post.summary}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </main>
       <Footer />

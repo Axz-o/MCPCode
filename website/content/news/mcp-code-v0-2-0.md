@@ -8,11 +8,13 @@ tag: "Release"
 
 **MCP Code v0.2.0** is now live on [GitHub Releases](https://github.com/Axz-o/MCPCode/releases/tag/v0.2.0) for Windows 11 x64 (`.exe` NSIS setup and `.msi` installer).
 
+This is a release note for an earlier version. For current setup, see the [MCP Code v0.3.0 guide](/guides/connect-chatgpt/).
+
 ## Highlights in v0.2.0
 
 ### Google Gemini in API Mode
 - Added **Google (Gemini)** alongside OpenAI, Anthropic, and xAI in **Settings → Connections**.
-- Includes `gemini-3.5-flash-lite` (default), `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`, and `gemini-3.6-flash` with persistent model selection, automatic `503` retry, and clear `503` / `429` / timeout diagnostics.
+- At release, included `gemini-3.5-flash-lite` (default), `gemini-4-hydrogen`, `gemini-3.8-flash`, `gemini-3.1-flash-lite`, and `gemini-3.6-flash`, with a `503` retry and clear `503` / `429` / timeout errors. Model availability can change; choose from the options currently shown in the app.
 - Workspace tools (`list_files`, `read_file`, `search_files`, `propose_file`, `propose_delete`) let API-mode models inspect code and stage approval-gated diffs just like MCP mode.
 
 ### Docked Review changes & single-file controls

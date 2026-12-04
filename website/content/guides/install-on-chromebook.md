@@ -2,7 +2,7 @@
 title: "Install MCP Code on a Chromebook"
 description: "Install the public MCP Code beta through the Debian 12 ChromeOS Linux environment."
 order: 2
-updatedAt: "2026-11-29"
+updatedAt: "2026-12-04"
 readingTime: "5 min"
 badge: "ChromeOS Beta"
 ---
@@ -36,18 +36,30 @@ The supported combination is architecture `amd64` with `VERSION_ID="12"` or newe
 
 ## Download and install
 
-1. [Download the Debian 12+ `.deb` package](https://github.com/Axz-o/MCPCode/releases/download/v0.3.0-chromeos-beta.1/MCP.Code_0.3.0_amd64.deb).
+1. Open the [Chromebook / Linux x64 beta release](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0-chromeos-beta.1) and download either `MCP.Code_0.3.0_amd64.deb` or `MCP.Code_0.3.0_amd64.AppImage`.
 2. Keep the file in **Downloads**.
 3. Copy:
 
 ```bash
 sudo apt update
 sudo apt install -y libwebkit2gtk-4.1-0 libgtk-3-0
+```
+
+For the `.deb` package, run:
+
+```bash
 cd /mnt/chromeos/MyFiles/Downloads
 sudo apt install ./MCP.Code_0.3.0_amd64.deb
 ```
 
-Open **MCP Code** from **Linux apps**.
+For the AppImage alternative, install the same runtime libraries, then run:
+
+```bash
+chmod +x MCP.Code_0.3.0_amd64.AppImage
+./MCP.Code_0.3.0_amd64.AppImage
+```
+
+The AppImage also needs WebKitGTK 4.1 in the Linux container; it does not bundle that system dependency. Open the `.deb` installation from **Linux apps**.
 
 [Debian 12+ release notes and SHA-256 checksums](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0-chromeos-beta.1)
 
@@ -80,4 +92,4 @@ This normally means the container uses Debian 11, which is not supported by this
 - Only Intel/AMD `x86_64` Chromebooks are supported.
 - Debian 12 or newer is required; Debian 11 is not supported by this build.
 - ChromeOS file sharing and managed-device policies may restrict project access.
-- Report problems through [GitHub Issues](https://github.com/Axz-o/MCPCode/issues) with the Chromebook model, ChromeOS version, Debian version, architecture, and the complete error. Never include API keys, tunnel credentials, serial numbers, or private project files.
+- Report problems through [GitHub Issues](https://github.com/Axz-o/MCPCode/issues) with the Chromebook model, ChromeOS version, Debian version, architecture, and the complete error. Never include API keys, pairing codes, serial numbers, or private project files.

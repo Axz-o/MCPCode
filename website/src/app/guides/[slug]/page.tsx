@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, Clock } from "lucide-react";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
 import { getAllGuides, getGuideBySlug } from "@/lib/content";
@@ -41,15 +40,14 @@ export default async function GuideDetailPage({ params }: PageProps) {
   if (!guide) notFound();
 
   return (
-    <div className="min-h-screen bg-[#0d0e12] text-[#f0f0f4] flex flex-col">
+    <div className="min-h-screen bg-black text-[#f0f0f4] flex flex-col">
       <Navbar />
-      <main className="flex-1 pt-28 pb-20">
+      <main className="flex-1 pt-40 pb-20">
         <article className="max-w-3xl mx-auto px-5 md:px-8">
           <Link
             href="/guides/"
             className="inline-flex items-center gap-1.5 text-xs font-medium text-[#9496a0] hover:text-[#f0f0f4] mb-6 transition-colors"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
             All guides
           </Link>
 
@@ -60,8 +58,7 @@ export default async function GuideDetailPage({ params }: PageProps) {
                   {guide.badge}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 font-mono">
-                <Clock className="w-3 h-3" />
+              <span className="inline-flex items-center gap-1">
                 {guide.readingTime}
               </span>
               {guide.updatedAt && (
@@ -69,7 +66,7 @@ export default async function GuideDetailPage({ params }: PageProps) {
               )}
             </div>
 
-            <h1 className="text-3xl sm:text-4xl font-bold text-[#f0f0f4] tracking-tight mb-3">
+            <h1 className="text-4xl sm:text-6xl font-semibold tracking-[-0.04em] text-[#f0f0f4] tracking-tight mb-3">
               {guide.title}
             </h1>
             <p className="text-base text-[#9496a0] leading-relaxed">

@@ -3,90 +3,81 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
-import { ChevronDown, ArrowRight } from "lucide-react";
+
+const EASE = [0.22, 1, 0.36, 1] as const;
 
 const FAQ_ITEMS = [
   {
-    q: "Can AI overwrite my project files without asking?",
-    a: "No. Proposed edits go into the Approvals queue first. Nothing is written to disk until you inspect the diff and explicitly approve each file.",
+    q: "Can AI change my files without asking?",
+    a: "Projects are read-only by default. If you enable staged edits and project edit permission, proposals appear in Review changes. MCP Code applies them only after you accept them locally.",
   },
   {
-    q: "Do I need an OpenAI API key to use MCP Code?",
-    a: "No. In MCP mode, you can connect your existing ChatGPT Web session using Local MCP and Secure Tunnel. Direct API mode is optional if you want to use your own OpenAI or Anthropic key.",
+    q: "Do I need an OpenAI API key?",
+    a: "Not for the ChatGPT connection. Custom MCP access depends on your ChatGPT plan and workspace permissions. API Mode is separate and uses your own provider API key.",
   },
   {
-    q: "How does ChatGPT Web reach my local workspace?",
-    a: "Local MCP listens on 127.0.0.1:8765/mcp, and Secure Tunnel (tunnel-client.exe) exposes an encrypted HTTPS /mcp endpoint that you add as a connector in ChatGPT Web.",
+    q: "How does ChatGPT reach my project?",
+    a: "Quick Setup connects the project you selected through the MCP Code Gateway. You add its server URL in ChatGPT and authorize the connection with OAuth and a one-time code.",
   },
   {
-    q: "Where do applied file changes get saved in chat history?",
-    a: "Each approved change is recorded locally in the backend and linked to the Mico response that produced it, so the per-message summary card stays accurate across restarts.",
+    q: "Where are applied changes saved?",
+    a: "Accepted edits are written to the selected project folder on your computer. MCP Code also shows an applied-changes summary under the reply that proposed them.",
   },
   {
-    q: "Where can I find the setup walkthrough inside the app?",
-    a: "Open ? → Guides inside MCP Code or visit the Connect MCP Code to ChatGPT guide directly on this site.",
+    q: "Where do I get MCP Code?",
+    a: "Download the current Windows release from GitHub Releases. A public x86_64 Chromebook/Linux beta is also available; see its setup guide for requirements.",
   },
 ];
 
+function PlusMinus({ open }: { open: boolean }) {
+  return (
+    <span aria-hidden className="relative h-4 w-4 shrink-0">
+      <span className="absolute left-0 top-1/2 h-[1.5px] w-4 -translate-y-1/2 rounded bg-[#86868b]" />
+      <motion.span
+        animate={{ rotate: open ? 90 : 0, opacity: open ? 0 : 1 }}
+        transition={{ duration: 0.3, ease: EASE }}
+        className="absolute left-1/2 top-0 h-4 w-[1.5px] -translate-x-1/2 rounded bg-[#86868b]"
+      />
+    </span>
+  );
+}
+
 export function FaqSection() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
-  const prefersReduced = useReducedMotion();
+  const reduced = useReducedMotion();
 
   return (
-    <section className="py-16 md:py-24 border-t border-white/[0.07] bg-[#0d0e12]">
-      <div className="max-w-6xl mx-auto px-5 md:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
-        <div className="lg:col-span-4">
-          <h2 className="text-2xl sm:text-3xl font-semibold text-[#f0f0f4] tracking-[-0.025em] mb-3">
-            Questions
-          </h2>
-          <p className="text-sm text-[#9496a0] leading-relaxed mb-5">
-            Common answers about local approvals, Secure Tunnel, and pairing Mico
-            with ChatGPT.
-          </p>
-          <Link
-            href="/guides/connect-chatgpt/"
-            className="inline-flex items-center gap-1.5 text-sm font-medium text-[#f0f0f4] hover:text-white transition-colors"
-          >
-            Read Setup Guide
-            <ArrowRight className="w-3.5 h-3.5 text-[#9496a0]" />
-          </Link>
+    <section className="bg-black py-28 md:py-40">
+      <div className="mx-auto max-w-3xl px-6">
+        <div className="mb-16 text-center">
+          <h2 className="text-4xl font-semibold tracking-[-0.035em] text-[#f5f5f7] sm:text-5xl md:text-6xl">Questions.</h2>
+          <p className="mt-5 text-lg text-[#86868b] sm:text-xl">The short answers.</p>
         </div>
 
-        <div className="lg:col-span-8 space-y-2.5">
+        <div className="border-t border-white/[0.1]">
           {FAQ_ITEMS.map((item, idx) => {
             const isOpen = openIndex === idx;
             return (
-              <div
-                key={item.q}
-                className="rounded-xl border border-white/[0.08] bg-[#111318] overflow-hidden"
-              >
+              <div key={item.q} className="border-b border-white/[0.1]">
                 <button
                   type="button"
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
                   aria-expanded={isOpen}
-                  className="w-full px-5 py-4 flex items-center justify-between gap-4 text-left hover:bg-white/[0.02] transition-colors"
+                  className="flex w-full items-center justify-between gap-6 py-6 text-left"
                 >
-                  <span className="text-sm sm:text-base font-medium text-[#f0f0f4]">
-                    {item.q}
-                  </span>
-                  <ChevronDown
-                    className={`w-4 h-4 text-[#9496a0] shrink-0 transition-transform duration-200 ${
-                      isOpen ? "rotate-180" : ""
-                    }`}
-                  />
+                  <span className="text-xl font-semibold tracking-tight text-[#f5f5f7] sm:text-2xl">{item.q}</span>
+                  <PlusMinus open={isOpen} />
                 </button>
                 <AnimatePresence initial={false}>
                   {isOpen && (
                     <motion.div
-                      initial={prefersReduced ? { opacity: 1 } : { opacity: 0, height: 0 }}
-                      animate={{ opacity: 1, height: "auto" }}
-                      exit={prefersReduced ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                      initial={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      animate={{ height: "auto", opacity: 1 }}
+                      exit={reduced ? { opacity: 0 } : { height: 0, opacity: 0 }}
+                      transition={{ duration: 0.45, ease: EASE }}
                       className="overflow-hidden"
                     >
-                      <div className="px-5 pb-4 text-sm text-[#9496a0] leading-relaxed border-t border-white/[0.05] pt-3">
-                        {item.a}
-                      </div>
+                      <p className="max-w-2xl pb-7 text-[17px] leading-relaxed text-[#a1a1a6]">{item.a}</p>
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -94,6 +85,13 @@ export function FaqSection() {
             );
           })}
         </div>
+
+        <p className="mt-12 text-center text-[17px] text-[#86868b]">
+          More questions?{" "}
+          <Link href="/guides/connect-chatgpt/" className="text-[#2997ff] underline-offset-4 hover:underline">
+            Read the setup guide
+          </Link>
+        </p>
       </div>
     </section>
   );

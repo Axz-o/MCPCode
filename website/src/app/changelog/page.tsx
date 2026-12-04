@@ -32,13 +32,13 @@ interface ChangelogEntry {
 const CHANGELOG_ENTRIES: ChangelogEntry[] = [
   {
     version: "0.3.0",
-    date: "2026-11-28",
+    date: "2026-11-29",
     tag: "v0.3.0",
     sections: [
       {
         label: "Added",
         items: [
-          "Zero Friction Gateway for pairing MCP Code with ChatGPT through an OAuth 2.1 connection flow.",
+          "Quick Setup through the MCP Code Gateway, with OAuth authorization and a one-time pairing code.",
           "Read-only and Staged edits modes with mandatory local approval before a proposed file change reaches disk.",
           "Signed Windows updater bundles with in-app update verification.",
         ],

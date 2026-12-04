@@ -8,6 +8,8 @@ tag: "Beta Release"
 
 We are opening the first beta of **MCP Code (`v0.1.0`)** for Windows 11.
 
+This is an archived beta note. It documents the earlier Local MCP and Secure Tunnel flow; use the [current connection guide](/guides/connect-chatgpt/) for setup instructions.
+
 MCP Code is built around a simple rule: **AI clients can inspect your workspace and propose edits, but nothing writes to your disk until you approve it.**
 
 ## What is included in v0.1.0 Beta
@@ -30,5 +32,5 @@ A focused desktop workspace built with Tauri, designed to keep chat, diffs, and 
 
 ## Getting started
 
-1. Download the latest Windows build from [GitHub Releases](https://github.com/Axz-o/MCPCode/releases/latest).
-2. Follow the [Connect MCP Code to ChatGPT](/guides/connect-chatgpt/) guide to start **Local MCP**, connect **Secure Tunnel**, and pair **Mico**.
+1. Download the v0.1.0 beta build from [GitHub Releases](https://github.com/Axz-o/MCPCode/releases/tag/v0.1.0).
+2. The beta used **Local MCP** and **Secure Tunnel**. For the current setup, follow the [Connect MCP Code to ChatGPT](/guides/connect-chatgpt/) guide.

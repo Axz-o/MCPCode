@@ -1,120 +1,60 @@
 ---
 title: "Connect MCP Code to ChatGPT"
-description: "Step-by-step setup from starting Local MCP and Secure Tunnel to adding the connector in ChatGPT Web, pairing Mico, and getting your first reply."
+description: "Connect one local project through the MCP Code Gateway, authorize ChatGPT, and keep file changes under local review."
 order: 1
-updatedAt: "2026-11-16"
-readingTime: "6 min"
+updatedAt: "2026-12-04"
+readingTime: "4 min"
 badge: "Setup Guide"
 ---
 
-This guide walks you through connecting **MCP Code v0.3.0** to **ChatGPT Web** so you can send coding tasks from Mico, run them through your ChatGPT session, and review every proposed file edit locally in **Approvals** before it touches disk.
+This guide covers the current **Quick Setup** flow in MCP Code. You choose a project, connect it through the MCP Code Gateway, then authorize the connection in ChatGPT. The project is **read-only by default**; staged edits are optional and still wait for your approval in MCP Code.
 
 ## Before you start
 
-Make sure you have:
+- Install and open MCP Code on Windows 11.
+- Add the project folder you want to connect.
+- Sign in to ChatGPT on the web. OpenAI currently lists full custom MCP support for Business and Enterprise/Edu workspaces; Pro connections are limited to read/fetch. Business workspace admins/owners create and publish connections; Enterprise/Edu admins can authorize selected members. Check [OpenAI's current availability guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt) if the option is missing.
 
-- **MCP Code** installed on Windows 11 and open on your machine.
-- A project folder added in MCP Code.
-- `tunnel-client.exe` available for Secure Tunnel, plus your **Tunnel Runtime API Key**.
-- A **ChatGPT** account with access to custom MCP connectors / apps in ChatGPT Web.
+## 1. Connect a project in MCP Code
 
----
+1. Open **Settings → Connections** and keep **Quick Setup** selected.
+2. Choose the project folder. Use **Add folder…** if it is not listed.
+3. Leave **Allow staged edits** off to start read-only. Turn it on only if you want Mico to propose file changes for local review.
+4. Click **Connect to ChatGPT**. MCP Code shows the server URL and creates a one-time pairing code.
 
-## Step 1: Install and start Local MCP
+The connection is scoped to the project you selected. Do not share the pairing code; enter it only in the ChatGPT authorization flow you started.
 
-MCP Code exposes your local workspace through a built-in Model Context Protocol server running on your machine.
+## 2. Add MCP Code in ChatGPT
 
-1. Open **MCP Code** and click the **Settings** icon in the left sidebar.
-2. Open the **Connections** tab. You will see the **Quick Setup: Connect ChatGPT** card at the top, which tracks your progress and provides direct buttons to open OpenAI Tunnels and ChatGPT.
-3. Locate the **Local MCP** card (or click **Start MCP** in Quick Setup). By default, MCP Code binds the local server to port `8765` (`http://127.0.0.1:8765/mcp`).
-4. If the server is not already active, click **Start Local MCP**.
+1. In ChatGPT on the web, open **Plugins** (the menu may be labeled **Apps**) and choose **Add custom MCP server**.
+2. Enter a name, then paste the **Server URL** from MCP Code as the public HTTPS endpoint.
+3. Set authentication to **OAuth** and create the connection. Review the server warning and discovered tools before continuing.
+4. Complete OAuth. When prompted, enter the one-time pairing code shown in MCP Code.
+5. Return to MCP Code and confirm the status reads **Connected**.
 
-![MCP Code Settings Connections showing Local MCP](/screenshots/settings-connections.png)
-*Settings → Connections with Local MCP status and Secure Tunnel configuration.*
+ChatGPT's interface and account availability can change. If the add-server option is unavailable, use OpenAI's current help page linked above rather than an older menu path.
 
-### How to verify success
+## 3. Try a read-only task
 
-- The **Local MCP** status badge turns green and reads **Running**.
-- The local endpoint `http://127.0.0.1:8765/mcp` is shown without any port error.
+Start with a small request, for example:
 
----
+> Read the README and summarize how this project is organized. Do not change files.
 
-## Step 2: Configure and start Secure Tunnel
+Confirm that the reply appears in MCP Code and that the connection shows the project you selected.
 
-ChatGPT Web runs in the cloud and cannot reach `127.0.0.1` directly. **Secure Tunnel** creates an encrypted HTTPS endpoint that forwards MCP requests to your local server.
+## 4. Review a proposed edit
 
-1. Still in **Settings → Connections**, expand the **Secure Tunnel** section.
-2. Confirm the tunnel client path points to `tunnel-client.exe` and the profile is set to `mcp-code`.
-3. Paste your **Tunnel Runtime API Key** into the key field.
-4. Click **Check configuration** to validate the binary, profile, and credentials.
-5. Click **Start tunnel**.
+If you enabled staged edits, ask for one small change. Review the diff in **Review changes** in the chat, then accept or reject it locally. A proposed change is not written to disk until you accept it.
 
-![MCP Code Secure Tunnel open in Settings Connections](/screenshots/settings-tunnel.png)
-*Secure Tunnel panel with Check configuration, Start tunnel, and connection status.*
+![MCP Code project permissions in Settings](/screenshots/approvals-permissions-closeup.png)
+*Settings → Approvals for a sample project. This screen shows permission controls, not a pending diff.*
 
-### How to verify success
+## If setup does not finish
 
-- **Check configuration** passes with no missing binary or key warnings.
-- The tunnel status switches to **Connected**.
-- A public HTTPS URL ending in `/mcp` appears in the Secure Tunnel card. Copy this URL for the next step.
+- **ChatGPT does not offer “Add custom MCP server”**: check your plan and workspace permissions in OpenAI's help guide.
+- **MCP Code stays “Not connected”**: check that the project is selected, your internet connection is available, and you completed OAuth and entered the current one-time code.
+- **The code was rejected or expired**: generate a new pairing code in Settings → Connections and use that one.
+- **The app says the wrong project is connected**: disconnect, select the intended project, and connect again before sending a request.
+- **A file was not changed after a request**: open Review changes. If a staged edit is present, inspect and accept it; read-only mode does not write files.
 
----
-
-## Step 3: Add MCP Code in ChatGPT Web
-
-1. Open **ChatGPT** in your browser and go to **Settings → Connectors** (or **Apps & Connectors**, depending on your ChatGPT plan).
-2. Click **Create** (or **Add custom connector**).
-3. Enter a name such as `MCP Code`.
-4. Paste the **HTTPS `/mcp` URL** from **Secure Tunnel** into the **MCP Server URL** field.
-5. Save the connector and complete the authorization prompt if ChatGPT asks to connect.
-
-### How to verify success
-
-- `MCP Code` appears in your active connectors list in ChatGPT without a connection error.
-- When you start a new chat in ChatGPT, you can enable or mention the **MCP Code** connector.
-
----
-
-## Step 4: Pair Mico and send your first task
-
-Now link your local **Mico** chat inside MCP Code to the ChatGPT session.
-
-1. Switch to **Chat** in MCP Code and select your project.
-2. In the Mico composer bar, make sure the mode toggle is set to **MCP**.
-3. Click **Connect ChatGPT** to generate a short **pairing code**.
-4. In ChatGPT Web, open the **Connect to Mico** widget (or paste the pairing prompt/code as instructed by the dialog) to bind the session.
-5. Return to MCP Code and send a simple task to Mico, for example:
-   `Inspect README.md and summarize the project setup.`
-
-![Mico chat workspace in MCP Code](/screenshots/mico-chat.png)
-*Mico chat workspace inside MCP Code after pairing.*
-
-### How to verify success
-
-- Mico's connection indicator switches from disconnected to paired/ready.
-- Your prompt receives a response directly inside Mico's chat timeline.
-- If Mico proposes file edits, they appear in **Approvals** for review rather than writing directly to disk.
-
-![Approvals diff view in MCP Code](/screenshots/approvals-diff.png)
-*Reviewing proposed file changes in Approvals before applying them locally.*
-
----
-
-## Troubleshooting
-
-### Local MCP does not start
-
-- **Check port `8765`**: Another local process may already listen on `8765`. Stop the conflicting process or change the port in **Settings → Connections** and restart Local MCP.
-- **Check the sidecar status**: Restart MCP Code if the local backend failed to initialize on launch.
-
-### Secure Tunnel fails to connect
-
-- **Run Check configuration first**: This catches a missing `tunnel-client.exe` path or an empty `Tunnel Runtime API Key`.
-- **Re-enter the API key**: Extra spaces or an expired **Tunnel Runtime API Key** will prevent the `mcp-code` profile from authenticating.
-- **Firewall or antivirus**: Allow `tunnel-client.exe` to make outbound HTTPS connections.
-
-### Mico shows no reply after sending a prompt
-
-- **Verify the mode toggle**: Ensure the composer pill is set to **MCP** (not **API** unless you intentionally configured a direct API key).
-- **Confirm both Local MCP and Secure Tunnel are active**: ChatGPT cannot reach your workspace if either **Local MCP** (`Running`) or **Secure Tunnel** (`Connected`) stopped.
-- **Re-pair Mico**: Pairing codes are temporary. Click **Connect ChatGPT** again to generate a fresh code and re-bind the **Connect to Mico** widget in ChatGPT.
+For other connection issues, see [Troubleshooting MCP Code](/guides/troubleshooting-mcp-and-tunnel/).

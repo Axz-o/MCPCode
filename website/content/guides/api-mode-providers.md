@@ -1,34 +1,32 @@
 ---
-title: "Using OpenAI, Anthropic, xAI, and Google Gemini in API Mode"
-description: "Configure direct API keys in Settings → Connections, switch between models on the fly, and let Mico propose workspace edits through approval-gated tools."
+title: "Use your own AI provider in API Mode"
+description: "Add an API key for OpenAI, Anthropic, xAI, or Google Gemini and choose a model available to your account."
 order: 2
-updatedAt: "2026-11-22"
-readingTime: "5 min"
+updatedAt: "2026-12-04"
+readingTime: "3 min"
 badge: "API Mode"
 ---
 
-Alongside **MCP mode** (paired with ChatGPT Web), **MCP Code v0.3.0** lets you chat directly through **API Mode** using your own API keys for **OpenAI**, **Anthropic (Claude)**, **xAI (Grok)**, and **Google (Gemini)**.
+**API Mode** sends requests directly to a provider using your own API key. It is separate from connecting ChatGPT through the MCP Code Gateway. Provider access, model names, and pricing are controlled by each provider and can change; use the choices shown in the app and your provider's current documentation.
 
-## 1. Add an API key
+## Add a provider key
 
-1. Open **Settings → Connections** (or click **Set up API key** on the composer bar).
-2. Switch to **Advanced** (or open the **AI Providers** section).
-3. Select a provider tab — **OpenAI**, **Anthropic (Claude)**, **xAI (Grok)**, or **Google (Gemini)**.
-4. Paste your API key and click **Save & Verify**.
+1. Open **Settings → Connections** and switch to **Advanced**.
+2. Open the **AI Providers** section and choose **OpenAI**, **Anthropic**, **xAI**, or **Google (Gemini)**.
+3. Paste a key created in that provider's account and choose **Save & Verify**.
+4. In Chat, switch the transport to **API**, then choose the provider and a model available to your key.
 
-Keys are stored in Windows secure credential storage (`DPAPI`) rather than plaintext project files.
+Never paste an API key into a chat prompt, issue, screenshot, or project file. MCP Code stores provider credentials in Windows-protected local credential storage; they are not added to the project repository.
 
-## 2. Choose your provider & model
+## Ask for a change
 
-In the Chat top bar, switch the transport pill from **MCP** to **API**, then pick your active provider and model:
+API Mode can propose workspace edits when the selected project's permissions allow them. New projects start read-only. Enable edit permission only for a project you intend to change, then review each proposed diff in **Review changes**. Accepting a proposal is the step that writes it to disk.
 
-- **Google (Gemini)**: `Gemini 3.5 Flash-Lite` (`gemini-3.5-flash-lite`, default), `Gemini 4 Hydrogen`, `Gemini 3.8 Flash`, `Gemini 3.1 Flash-Lite`, and `Gemini 3.6 Flash`.
-- **OpenAI / Anthropic / xAI**: choose from configured models and reasoning effort levels where supported.
+## Common provider errors
 
-Your selected model persists across restarts, and you can switch models anytime while keeping the same saved provider key.
+- **401 / invalid key**: check the key and account with the provider, then save and verify it again.
+- **429 / rate limit**: the provider account has reached a request or quota limit. Check its billing and usage page.
+- **503 / unavailable**: the provider may be temporarily unavailable. Retry later or choose another model shown in the app.
+- **Model unavailable**: select a model enabled for your account. Model availability can vary by region, plan, and provider changes.
 
-## 3. Workspace edits & error handling in API Mode
-
-- When a project has **edit** or **delete** permissions enabled in **Settings → Approvals**, API Mode exposes workspace tools (`list_files`, `read_file`, `search_files`, `propose_file`, `propose_delete`) scoped strictly to that repository.
-- Every proposed write or deletion lands in the docked **Review changes** panel above the composer — nothing touches disk until you accept it.
-- Transient `HTTP 503` responses on Gemini automatically retry once; `429` rate limits, `503` unavailability, and connection timeouts surface clear inline alerts above the composer without erasing your draft.
+For project permissions, see [Reviewing and approving changes](/guides/reviewing-and-approving-diffs/).
