@@ -6,11 +6,13 @@ version: "0.2.0"
 tag: "Feature"
 ---
 
-Earlier builds treated **MCP mode** and **API Mode** differently: ChatGPT over MCP could propose file changes into **Approvals**, while direct API keys answered in plain text. **v0.2.0** unifies both transports around one approval-gated workflow.
+This is a feature note for **v0.2.0**. Its approval workflow remains part of MCP Code; current ChatGPT setup uses the Gateway flow in the [current connection guide](/guides/connect-chatgpt/).
+
+Earlier builds treated **MCP mode** and **API Mode** differently: ChatGPT over MCP could propose file changes into **Approvals**, while direct API keys answered in plain text. **v0.2.0** brought both transports into one approval-gated workflow.
 
 ## 1. Same safety boundary across MCP and API
 
-Whether you pair **ChatGPT Web** or connect **Google Gemini / OpenAI / Anthropic / xAI**:
+Whether you connect **ChatGPT** or use a direct provider in **API Mode**:
 
 1. Newly added projects start **read-only**.
 2. File edits and deletions are staged in SQLite via `command_id` instead of writing directly to disk.

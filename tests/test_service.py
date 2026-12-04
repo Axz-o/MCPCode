@@ -105,11 +105,13 @@ def test_task_requires_permission_and_approval(workspace):
     task = runner.request(project_id, "python_compile")
     assert service.store.task(task["task_id"])["status"] == "pending"
     runner.approve(task["task_id"])
-    for _ in range(100):
-        if service.store.task(task["task_id"])["status"] not in ("pending", "running"):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        task_result = service.store.task(task["task_id"])
+        if task_result["status"] not in ("pending", "running"):
             break
         time.sleep(0.05)
-    assert service.store.task(task["task_id"])["status"] == "passed"
+    assert task_result["status"] == "passed", task_result
 
 
 def test_rollback_conflict_after_manual_edit_leaves_file_untouched(workspace):

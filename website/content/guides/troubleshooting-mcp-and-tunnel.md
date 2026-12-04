@@ -1,37 +1,42 @@
 ---
-title: "Troubleshooting Local MCP, Tunnels, and Updates"
-description: "Quick fixes for port 8765 conflicts, tunnel-client diagnostics, ChatGPT pairing timeouts, and in-app GitHub Releases updates."
+title: "Troubleshoot MCP Code connections"
+description: "Fix common Gateway, ChatGPT authorization, pairing, API provider, and update issues."
 order: 4
-updatedAt: "2026-11-22"
-readingTime: "5 min"
+updatedAt: "2026-12-04"
+readingTime: "4 min"
 badge: "Troubleshooting"
 ---
 
-Use this checklist when Local MCP, Secure Tunnel, ChatGPT pairing, or in-app updates behave unexpectedly on Windows 11.
+These steps cover the current Quick Setup connection to ChatGPT, direct provider requests in API Mode, and app updates.
 
-## Local MCP does not start
+## ChatGPT connection is not completing
 
-- **Port `8765` already in use**: another local service or previous process is listening on `8765`. Stop the conflicting process or change the port in **Settings → Connections → Advanced**, then click **Start MCP**.
-- **Sidecar initialization error**: restart **MCP Code** so the bundled `mcp-code-sidecar.exe` rebinds cleanly to `127.0.0.1`.
+- Confirm the intended project is selected in **Settings → Connections**.
+- Check that the connection status in MCP Code is not **Not connected** or **Connection failed**.
+- Make sure you used the Server URL shown in the app, selected OAuth in ChatGPT, and completed the authorization flow.
+- If ChatGPT does not show **Add custom MCP server**, check your ChatGPT plan and workspace permissions in [OpenAI's current guide](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt).
 
-## Secure Tunnel fails to connect
+## Pairing code is rejected
 
-1. Open **Settings → Connections** (switch to **Advanced** for full diagnostics).
-2. Click **Check configuration** to verify `tunnel-client.exe`, profile `mcp-code`, and your saved **Tunnel Runtime API Key**.
-3. Ensure **Local MCP** is **Running** on the same port configured in your tunnel profile (`8765` by default).
-4. Allow outbound HTTPS connections for `tunnel-client.exe` in Windows Defender Firewall or antivirus software.
+Pairing codes are one-time codes. Generate a fresh code in **Settings → Connections**, then enter it in the ChatGPT authorization screen for the MCP Code server you just added. Do not reuse or share an old code.
 
-## Mico times out or ChatGPT returns `-32603`
+## Wrong project is connected
 
-- Confirm the composer transport toggle matches your setup (**MCP** for ChatGPT Web, **API** for direct provider keys).
-- If ChatGPT Web shows an idle/expired session (`-32603`), restart **Local MCP** in **Settings → Connections**, generate a fresh pairing code via **Connect ChatGPT**, and re-run `@MCPCode` in ChatGPT.
+Disconnect in MCP Code, select the intended project, and connect again. Before sending a prompt, confirm the connected project shown by the app.
 
-## API Mode errors (`429`, `503`, timeouts)
+## ChatGPT responds, but a file is unchanged
 
-- **`HTTP 503`**: upstream model capacity is temporarily overloaded; MCP Code retries once automatically and shows a clear banner if it persists — switch models in the header selector using the same saved key.
-- **`HTTP 429`**: your provider quota or rate limit was reached.
-- **Timeout**: network request exceeded the timeout; your unsent/last prompt stays intact above the error banner.
+That is expected when the project is read-only. To request a file edit, enable staged edits for the connection and the project's edit permission. Review the resulting diff in Chat and accept it locally; until then the file remains unchanged.
 
-## Checking for updates
+## API Mode errors
 
-Open **`?` → Check for updates** in the left rail (or click the green **Restart & update** pill in the title bar when a new version appears). MCP Code checks official GitHub Releases and launches the verified Windows installer directly.
+- **401 / invalid key**: verify the provider key in **Settings → Connections → Advanced → AI Providers**.
+- **429 / rate limit**: check the provider account's usage and quota.
+- **503 / unavailable**: retry later or select a different available model.
+- **Model unavailable**: availability depends on the provider account; choose a model offered in the app.
+
+## Check for an app update
+
+Use the **?** menu and choose **Check for updates**. Download updates only from the official [MCP Code GitHub Releases](https://github.com/Axz-o/MCPCode/releases) page.
+
+For setup from the beginning, see [Connect MCP Code to ChatGPT](/guides/connect-chatgpt/).

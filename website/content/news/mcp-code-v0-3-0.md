@@ -1,23 +1,23 @@
 ---
 title: "MCP Code v0.3.0: Your Code, Your Control"
 summary: "The official Windows 11 release connects local projects to ChatGPT with read-only access by default, staged edits, and mandatory local approval."
-date: "2026-11-28"
+date: "2026-11-29"
 version: "0.3.0"
 ---
 
-**MCP Code v0.3.0** is now available for Windows 11 x64 from [GitHub Releases](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0).
+**MCP Code v0.3.0** is available for Windows 11 x64 from [GitHub Releases](https://github.com/Axz-o/MCPCode/releases/tag/v0.3.0).
 
 ## Stop copying code into ChatGPT
 
-MCP Code connects ChatGPT to the local project you choose. ChatGPT can inspect the project through MCP while the desktop app keeps the active project and permission state visible.
+MCP Code connects ChatGPT to the local project you choose. In Quick Setup, the app provides a Gateway URL and one-time code for ChatGPT's OAuth flow. The connection is for the selected project; it does not mean every folder on your computer is connected.
 
 ## Read-only by default
 
-New connections begin in **Read-only** mode. When you intentionally enable **Staged edits**, proposed file changes enter the local review queue instead of writing directly to disk.
+Quick Setup starts with staged edits turned off. When you intentionally enable **Allow staged edits**, proposed file changes enter the local review queue instead of writing directly to disk.
 
 ## Review before anything changes
 
-Every staged edit includes a readable diff. You decide whether to approve or reject it locally in MCP Code.
+Review each proposed diff in MCP Code. You decide whether to accept or reject it locally; accepting is the action that applies the edit to disk.
 
 ## More reliable ChatGPT pairing
 

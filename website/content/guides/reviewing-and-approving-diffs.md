@@ -1,34 +1,38 @@
 ---
-title: "Reviewing Diffs and Managing Project Permissions"
-description: "How MCP Code keeps local files safe: per-project read/edit/delete/build toggles, docked single-file Accept/Reject controls, and per-message applied history."
+title: "Review and approve file changes"
+description: "Understand project permissions, inspect a proposed diff, and decide what MCP Code writes to disk."
 order: 3
-updatedAt: "2026-11-22"
-readingTime: "4 min"
+updatedAt: "2026-12-04"
+readingTime: "3 min"
 badge: "Workflow"
 ---
 
-Every project in **MCP Code** starts **read-only**. Whether edits come from **ChatGPT Web (MCP mode)** or **API Mode**, proposed file modifications pause in a diff review queue until you explicitly approve them.
+MCP Code keeps proposed edits in a review queue. A file change reaches disk only after you accept it locally. This applies to staged edits from ChatGPT and API Mode.
 
-## 1. Per-project permissions
+## Set project permissions
 
-Open **Settings → Approvals** (or click the project folder menu in the sidebar) to configure what Mico is allowed to propose for each repository:
+Open **Settings → Approvals** and select the project. Permissions are scoped per project:
 
-- **Read** — list directories, read files, and search code (enabled by default).
-- **Edit** — propose new files or edits to existing files (`propose_file`).
-- **Delete** — propose file removals (`propose_delete`).
-- **Build** — propose build/test commands (always confirmed before execution, with a 180-second timeout).
+- **Read files** controls whether Mico can inspect files.
+- **Edit & propose files** allows Mico to stage new or changed files for review.
+- **Delete files** allows deletion proposals; review them before accepting.
+- **Run fixed build/test tasks** controls access to the app's configured tasks. MCP Code asks for confirmation before running a task.
 
-## 2. Docked Review changes panel
+Keep permissions limited to what you need. A connected project is not automatically permission to write its files.
 
-In **v0.2.0**, pending changes appear in the **Review changes** panel docked directly above the chat message bar:
+![MCP Code project permissions in Settings](/screenshots/approvals-permissions-closeup.png)
+*Settings → Approvals for a sample project. The queue is empty in this example; the image shows project permission controls.*
 
-![Docked Review changes card and Mico diff workflow](/screenshots/approvals-diff.png)
+## Review a proposed change
 
-- **Badge types**: `New` (green) for newly created files/folders, `Edited` (amber) for modifications to existing files, and `Deleted` (rose) for removals.
-- **Per-file quick actions**: click **✓** (Accept) or **×** (Reject) directly on any file row without leaving the thread.
-- **Inline unified diff**: click any file row to inspect line-by-line additions (`+`), deletions (`-`), and line numbers.
-- **Bulk actions**: use **Reject all** or **Accept all** at the bottom of the dock when a turn modifies multiple files, or collapse the dock header while reading earlier messages.
+When a request produces edits, open **Review changes** in the Chat view:
 
-## 3. Applied changes history
+1. Expand a file row to inspect the diff, including added and removed lines.
+2. Use **Accept** or **Reject** on a file to decide individually.
+3. If several files are pending, use **Accept all** or **Reject all** only after reviewing the set.
 
-Once approved, changes are written to disk immediately and summarized in a collapsible **Applied changes** card attached to Mico's reply, preserving exact `+`/`-` line counts per message in local SQLite.
+Accepted files are applied locally. Rejected proposals are not written. If you are unsure, reject the proposal and ask Mico for a smaller change.
+
+## See what was applied
+
+After acceptance, MCP Code shows an **Applied changes** summary with the files and line counts associated with the reply. Check the project on disk or in version control before building or sharing it.

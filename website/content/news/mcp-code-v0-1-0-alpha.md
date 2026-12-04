@@ -8,6 +8,8 @@ tag: "Alpha Release"
 
 **MCP Code v0.1.0 Alpha** is the first Windows 11 release of the local AI coding workspace.
 
+This release note describes the original alpha connection flow. It is archived; follow the [current ChatGPT connection guide](/guides/connect-chatgpt/) for the Gateway setup used by the current release.
+
 The release starts with one rule: **an AI client may inspect your permitted workspace and propose edits, but no proposed file change is written until you approve it.**
 
 ## Included in v0.1.0 Alpha
@@ -37,6 +39,6 @@ The Alpha ships with the Aurora desktop workspace, dark and light appearance mod
 ## Install the Alpha
 
 1. Open [GitHub Releases](https://github.com/Axz-o/MCPCode/releases/tag/v0.1.0-alpha) and choose the Windows installer available to your account.
-2. Follow [Connect MCP Code to ChatGPT](/guides/connect-chatgpt/) to start Local MCP, configure Secure Tunnel and pair Mico.
+2. The alpha used Local MCP and Secure Tunnel. For current setup, follow [Connect MCP Code to ChatGPT](/guides/connect-chatgpt/).
 
 This is an early Alpha. Release notes describe implemented behavior; unavailable integrations remain disabled in the application.
